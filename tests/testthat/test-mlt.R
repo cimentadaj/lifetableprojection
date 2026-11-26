@@ -280,3 +280,101 @@ test_that("pasted numbers with a decimal comma are read", {
   req <- mlt_requests_from_table(data.frame(n = "a", s = "Female", v = "0,08"), "match")
   expect_equal(req$value, 0.08)
 })
+
+# Upload of a file of life tables to build (mlt_requests_from_upload)
+
+mlt_upload_example <- data.frame(
+  LocID = 800,
+  district_code = rep(c(0, 101), each = 4),
+  district_name = rep(c("Uganda", "Kalangala"), each = 4),
+  Sex = rep(c("Female", "Male"), 4),
+  Year = rep(c(2000, 2000, 2010, 2010), 2),
+  e0 = c(48.1, 45.2, 58.3, 54.9, 50.2, 47.0, 60.1, 56.4),
+  q5 = c(0.15, 0.17, 0.09, 0.10, 0.14, 0.16, 0.08, 0.09),
+  q1560 = c(0.45, 0.52, 0.33, 0.40, 0.42, 0.50, 0.31, 0.38),
+  stringsAsFactors = FALSE
+)
+
+test_that("an uploaded file gives one life table per row, named by its other columns", {
+  expect_equal(mlt_upload_columns(mlt_upload_example), c(e0 = "e0", `5q0` = "q5", `45q15` = "q1560"))
+  up <- mlt_requests_from_upload(mlt_upload_example, "match", "e0")
+  # LocID holds one value and district_code repeats district_name: left out
+  expect_equal(up$name_columns, c("district_name", "Year"))
+  expect_equal(up$value_columns, c(e0 = "e0"))
+  # Both sexes share each name, so the sex is added to it
+  expect_equal(up$requests$Name[1:2], c("Uganda - 2000 - Female", "Uganda - 2000 - Male"))
+  expect_equal(up$requests$Sex, rep(c("female", "male"), 4))
+  expect_equal(up$requests$value, mlt_upload_example$e0)
+  res <- run_mlt(up$requests, "match", "CD_West", "e0")
+  expect_equal(nrow(res$failed), 0)
+  expect_equal(nrow(res$summary), 8)
+  expect_lt(max(abs(res$summary$e0 - mlt_upload_example$e0)), 0.1)
+  # The same values typed in the table give the same tables
+  typed <- run_mlt(data.frame(Name = up$requests$Name, Sex = up$requests$Sex, value = up$requests$value),
+                   "match", "CD_West", "e0")
+  expect_equal(typed$summary, res$summary)
+})
+
+test_that("an uploaded file feeds COMBIN, and other indicators of MATCH", {
+  q5 <- mlt_requests_from_upload(mlt_upload_example, "match", "5q0")
+  expect_equal(q5$requests$value, mlt_upload_example$q5)
+  combin <- mlt_requests_from_upload(mlt_upload_example, "combin", adult_indicator = "45q15")
+  expect_equal(combin$value_columns, c(`5q0` = "q5", `45q15` = "q1560"))
+  expect_true(all(is.na(combin$requests$q1)))
+  res <- run_mlt(combin$requests, "combin", "CD_West", adult_indicator = "45q15")
+  expect_equal(nrow(res$failed), 0)
+  expect_lt(max(abs(res$summary$q5 - mlt_upload_example$q5)), 0.005)
+  expect_lt(max(abs(res$summary$q45_15 - mlt_upload_example$q1560)), 0.005)
+})
+
+test_that("an uploaded file says what is missing or too much", {
+  expect_error(mlt_requests_from_upload(mlt_upload_example, "match", "35q15"),
+               "Your file has no 35q15 column (for example 35q15, x35q15)", fixed = TRUE)
+  expect_error(mlt_requests_from_upload(mlt_upload_example[, c("district_name", "Sex", "e0")], "combin"),
+               "no 45q15 column")
+  expect_error(mlt_requests_from_upload(mlt_upload_example[, -4], "match", "e0"), "needs a Sex column")
+  expect_error(mlt_requests_from_upload(mlt_upload_example, "match", "e0", max_rows = 5),
+               "Your file has 8 rows: build at most 5 life tables at a time", fixed = TRUE)
+  # Both sexes together cannot be built: those rows are reported, the others built
+  total <- transform(mlt_upload_example, Sex = ifelse(seq_along(Sex) == 1, "Total", Sex))
+  res <- run_mlt(mlt_requests_from_upload(total, "match", "e0")$requests, "match", "CD_West", "e0")
+  expect_equal(nrow(res$failed), 1)
+  expect_equal(res$failed$message, "Sex must be Female or Male")
+  # UN sex codes, an Excel file, and the 1q0 name a CSV gives
+  coded <- transform(mlt_upload_example, Sex = ifelse(Sex == "Male", 1, 2))
+  expect_equal(mlt_requests_from_upload(coded, "match", "e0")$requests$Sex, rep(c("female", "male"), 4))
+  xlsx <- write_test_xlsx(mlt_upload_example, tempfile(fileext = ".xlsx"))
+  expect_equal(mlt_requests_from_upload(read_uploaded_file(xlsx), "match", "e0")$requests,
+               mlt_requests_from_upload(mlt_upload_example, "match", "e0")$requests)
+  expect_equal(names(mlt_upload_columns(data.frame(X1q0 = 0.05, Sex = "Male"))), "1q0")
+  tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
+  expect_equal(setdiff(c(MLT_MESSAGE_TEMPLATES, "Your file needs a Sex column (Female or Male)"), tr$en), character(0))
+})
+
+test_that("Uganda districts: the e0, 5q0 and 45q15 files build MATCH and COMBIN tables", {
+  dir <- uganda_path("MLT")
+  e0 <- read_uploaded_file(file.path(dir, "UGA_districts_e0.xlsx"))
+  q5 <- read_uploaded_file(file.path(dir, "UGA_district_q0_5.xlsx"))
+  q45 <- read_uploaded_file(file.path(dir, "UGA_district_q1560.xlsx"))
+  # The whole file is more than one run builds
+  expect_error(mlt_requests_from_upload(e0, "match", "e0"), "15,288 rows")
+  national <- mlt_requests_from_upload(e0[e0$district_code == 0, ], "match", "e0")
+  expect_equal(national$name_columns, "Year")
+  res <- run_mlt(national$requests, "match", "CD_North", "e0")
+  expect_equal(nrow(res$failed), 0)
+  expect_lt(max(abs(res$summary$e0 - national$requests$value)), 0.1)
+  # 5q0 by sex; the Total rows (both sexes) are reported as not built
+  child <- mlt_requests_from_upload(q5[q5$district_code == 0, ], "match", "5q0")
+  res5 <- run_mlt(child$requests, "match", "CD_North", "5q0")
+  expect_equal(nrow(res5$failed), sum(q5$district_code == 0 & q5$Sex == "Total"))
+  expect_lt(max(abs(res5$summary$q5 - child$requests$value[!is.na(child$requests$Sex)])), 0.005)
+  # COMBIN on the two files merged by district, sex and year
+  both <- merge(q5[q5$district_code %in% c(0, 101) & q5$Sex != "Total", c("district_name", "Sex", "Year", "q5")],
+                q45[, c("district_name", "Sex", "Year", "q1560")], by = c("district_name", "Sex", "Year"))
+  combin <- mlt_requests_from_upload(both, "combin", adult_indicator = "45q15")
+  resc <- run_mlt(combin$requests, "combin", "CD_North", adult_indicator = "45q15")
+  expect_gt(nrow(resc$summary), 100)
+  built <- match(resc$summary$Name, combin$requests$Name)
+  expect_lt(max(abs(resc$summary$q5 - combin$requests$q5[built])), 0.005)
+  expect_lt(max(abs(resc$summary$q45_15 - combin$requests$adult[built])), 0.005)
+})

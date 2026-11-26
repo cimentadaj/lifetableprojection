@@ -43,6 +43,12 @@ mlt_module_ui <- function(i18n) {
           .mlt-input {
             margin-bottom: 1.2rem;
           }
+          .mlt-upload {
+            margin-top: 1rem;
+          }
+          .mlt-upload .ui.message {
+            margin-top: 0.6rem;
+          }
           .mlt-results {
             margin-top: 1rem;
           }
@@ -103,8 +109,20 @@ mlt_module_ui <- function(i18n) {
             shiny::div(
               class = "mlt-input",
               shiny::uiOutput(ns("mlt_input_title")),
-              rhandsontable::rHandsontableOutput(ns("mlt_input_table"), width = "100%"),
-              shiny::uiOutput(ns("mlt_input_hint"))
+              shiny::div(
+                id = ns("mlt_table_area"),
+                rhandsontable::rHandsontableOutput(ns("mlt_input_table"), width = "100%"),
+                shiny::uiOutput(ns("mlt_input_hint"))
+              ),
+              shiny::div(
+                class = "mlt-upload",
+                shiny::uiOutput(ns("mlt_upload_label")),
+                shiny::div(
+                  class = "button-container-file",
+                  shiny.semantic::file_input(ns("mlt_file"), label = "", type = "flex-override")
+                ),
+                shiny::uiOutput(ns("mlt_upload_status"))
+              )
             ),
             shiny::div(
               id = ns("results_container"),
@@ -293,7 +311,9 @@ mlt_module_server <- function(input, output, session) {
         # Bumped when the table must be redrawn (method or indicator changed)
         table_version = shiny::reactiveVal(0),
         # Method and indicator the table was drawn for
-        table_key = shiny::reactiveVal("match e0")
+        table_key = shiny::reactiveVal("match e0"),
+        # Uploaded file (name and data), used instead of the table when set
+        upload = shiny::reactiveVal(NULL)
       )
       sex_labels <- function() {
         stats::setNames(i18n$t(unname(MLT_SEX_LABELS)), names(MLT_SEX_LABELS))
@@ -333,6 +353,7 @@ mlt_module_server <- function(input, output, session) {
           shiny::tags$ol(
             shiny::tags$li(i18n$t("Choose the method, the model life table family and the indicator on the left.")),
             shiny::tags$li(i18n$t("Type the life tables to build in the table: one row per life table, with a name, the sex and the value(s). You can paste rows from a spreadsheet, and right-click the table to add or remove rows.")),
+            shiny::tags$li(i18n$t("Or upload a CSV or Excel file below the table, with one row per life table (up to 2,000 at a time): a Sex column, the indicator columns, and columns that name the tables, such as district and year.")),
             shiny::tags$li(i18n$t("Click 'Build life tables'. Each table is built by single year of age, with its abridged version, and can be downloaded."))
           ),
           shiny::p(class = "mlt-hint", i18n$t("Probabilities of dying (1q0, 5q0, 45q15, 35q15) are proportions, e.g. 0.05. The tables are by sex: there is no both-sexes table."))
@@ -475,6 +496,85 @@ mlt_module_server <- function(input, output, session) {
       # Drawn only once visible: a handsontable drawn while the page is hidden
       # gets no width and shows squashed
 
+      # Uploaded file: its rows replace the table until it is removed
+      shiny::observeEvent(input$mlt_file, {
+        f <- input$mlt_file
+        df <- tryCatch(read_uploaded_file(f$datapath, f$name), error = function(e) e)
+        if (inherits(df, "error")) {
+          shiny::showNotification(
+            sprintf(i18n$t("Could not read the file: %s. Upload a CSV or Excel (.xlsx) file"), conditionMessage(df)),
+            type = "error", duration = 10
+          )
+          return()
+        }
+        attr(df, "sheet") <- NULL
+        attr(df, "sheets") <- NULL
+        shared$upload(list(name = f$name, data = df))
+        # With MATCH, the indicator of a file that holds a single one
+        found <- names(mlt_upload_columns(df))
+        if (!identical(input$method, "combin") && length(found) == 1 && !identical(found, input$indicator)) {
+          shiny.semantic::updateSelectInput(session, "indicator", selected = found)
+        }
+        shinyjs::hide("mlt_table_area")
+      })
+
+      shiny::observeEvent(input$mlt_file_clear, {
+        shared$upload(NULL)
+        # Empty the file box, so the same file can be chosen again
+        shinyjs::runjs(sprintf(
+          "var f = $('#%s'); f.val(''); f.closest('.input').find('input[type=text]').val(''); $('#%s_progress').css('visibility', 'hidden');",
+          ns("mlt_file"), ns("mlt_file")
+        ))
+        shinyjs::show("mlt_table_area")
+        # Redrawn now that it is visible again
+        shared$table_version(shiny::isolate(shared$table_version()) + 1)
+      })
+
+      shared$upload_requests <- shiny::reactive({
+        up <- shared$upload()
+        if (is.null(up)) return(NULL)
+        tryCatch(
+          mlt_requests_from_upload(up$data, input$method %||% "match", input$indicator %||% "e0",
+                                   input$adult_indicator %||% "45q15"),
+          error = function(e) list(error = conditionMessage(e))
+        )
+      })
+
+      # Rows a run would use now: the uploaded file's, or the table's
+      current_requests <- function() {
+        up <- shared$upload_requests()
+        if (is.null(up)) shared$requests() else up$requests
+      }
+
+      output$mlt_upload_label <- shiny::renderUI({
+        lang()
+        shiny::p(class = "mlt-hint", i18n$t("Or upload a CSV or Excel file: one row per life table, with a Sex column (Female or Male), the columns of the indicators (e0, 1q0, 5q0, 45q15 or 35q15) and any other columns, which name the tables (for example district and year)."))
+      })
+
+      output$mlt_upload_status <- shiny::renderUI({
+        lang()
+        up <- shared$upload()
+        if (is.null(up)) return(NULL)
+        r <- shared$upload_requests()
+        clear <- shiny::actionButton(ns("mlt_file_clear"), i18n$t("Remove the file and type the values instead"),
+                                     class = "ui mini basic button")
+        if (!is.null(r$error)) {
+          return(shiny::div(
+            class = "ui negative message",
+            shiny::p(translate_messages(r$error, i18n, MLT_MESSAGE_TEMPLATES)),
+            clear
+          ))
+        }
+        used <- paste(sprintf("%s (%s)", names(r$value_columns), unname(r$value_columns)), collapse = ", ")
+        named_by <- if (length(r$name_columns) == 0) "-" else paste(r$name_columns, collapse = ", ")
+        shiny::div(
+          class = "ui info message",
+          shiny::p(sprintf(i18n$t("%d life tables from %s, used instead of the table."), nrow(r$requests), up$name)),
+          shiny::p(sprintf(i18n$t("Names from: %s. Values from: %s."), named_by, used)),
+          clear
+        )
+      })
+
       output$mlt_input_hint <- shiny::renderUI({
         lang()
         shiny::p(class = "mlt-hint", i18n$t("One row per life table. Paste from a spreadsheet or right-click to add and remove rows. Probabilities are proportions (e.g. 0.05)."))
@@ -502,7 +602,7 @@ mlt_module_server <- function(input, output, session) {
           (identical(p$method, "match") && differs(p$indicator, current$indicator)) ||
           (identical(p$method, "combin") && differs(p$adult_indicator, current$adult_indicator)) ||
           differs(p$open_age, current$open_age) ||
-          !identical(latest$requests, shared$requests())
+          !identical(latest$requests, current_requests())
         shiny::tagList(
           shiny::div(
             class = "ui small message mlt-run-settings",
@@ -539,9 +639,16 @@ mlt_module_server <- function(input, output, session) {
           if (nrow(latest$failed) > 0) files <- c(files, write(latest$failed, "mlt_not_built.csv"))
           plot_file <- file.path(temp_dir, "mlt_plot.png")
           measure <- shiny::isolate(input$measure) %||% "nMx"
+          # As on the screen: many tables give the chart of the chosen one
+          plotted <- latest$single
+          plot_title <- i18n$t("Model life tables")
+          if (length(unique(latest$summary$Name)) > MLT_MAX_PLOTTED) {
+            plot_title <- shiny::isolate(input$table_name) %||% latest$summary$Name[1]
+            plotted <- plotted[plotted$Name == plot_title, , drop = FALSE]
+          }
           ggplot2::ggsave(
             plot_file,
-            plot = mlt_plot(latest$single, measure, title = i18n$t("Model life tables"),
+            plot = mlt_plot(plotted, measure, title = plot_title,
                             x_label = i18n$t("Age"), y_label = i18n$t(MLT_PLOT_MEASURES[[measure]]),
                             age_label = i18n$t("Age")),
             width = 10, height = 6, dpi = 300
@@ -566,7 +673,9 @@ mlt_module_server <- function(input, output, session) {
         indicator = values$indicator %||% "e0",
         adult_indicator = values$adult_indicator %||% "45q15",
         open_age = if (is.null(values$open_age) || is.na(values$open_age)) MLT_DEFAULT_OPEN_AGE else values$open_age,
-        requests = shiny::isolate(shared$requests())
+        requests = shiny::isolate(shared$requests()),
+        # An uploaded file replaces the table
+        upload = shiny::isolate(shared$upload_requests())
       )
     },
 
@@ -576,6 +685,13 @@ mlt_module_server <- function(input, output, session) {
         result <- list(error = i18n$t("The open age group must be a multiple of 5 between 85 and 130"))
         shared$last_result(NULL)
         return(result)
+      }
+      if (!is.null(params$upload)) {
+        if (!is.null(params$upload$error)) {
+          shared$last_result(NULL)
+          return(list(error = translate_messages(params$upload$error, i18n, MLT_MESSAGE_TEMPLATES)))
+        }
+        params$requests <- params$upload$requests
       }
       result <- tryCatch(
         run_mlt(params$requests, method = params$method, family = params$family,
@@ -609,8 +725,19 @@ mlt_module_server <- function(input, output, session) {
         tbl <- data.frame(s$Name, sex, s$asked, round(s$e0, 2), round(s$q1, 4), round(s$q5, 4),
                           round(s$q45_15, 4), round(s$q35_15, 4), stringsAsFactors = FALSE)
         names(tbl) <- c(i18n$t("Name"), i18n$t("Sex"), i18n$t("Values given"), "e0", "1q0", "5q0", "45q15", "35q15")
+        # A few typed tables are shown whole; an uploaded file's are paged,
+        # with a search box to find one
+        many <- nrow(tbl) > 15
         DT::datatable(tbl, rownames = FALSE,
-                      options = list(dom = "t", ordering = FALSE, pageLength = nrow(tbl), scrollX = TRUE))
+                      options = list(
+                        dom = if (many) "ftip" else "t", ordering = FALSE,
+                        pageLength = if (many) 10 else nrow(tbl), scrollX = TRUE,
+                        language = list(
+                          search = i18n$t("Search:"),
+                          info = i18n$t("Showing _START_ to _END_ of _TOTAL_ entries"),
+                          paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next"))
+                        )
+                      ))
       })
 
       output$mlt_measure_ui <- shiny::renderUI({
@@ -630,7 +757,16 @@ mlt_module_server <- function(input, output, session) {
         lang()
         if (!ok) return(mlt_error_plot(result$error, i18n))
         measure <- input$measure %||% "nMx"
-        p <- mlt_plot(result$single, measure, title = i18n$t("Model life tables"),
+        single <- result$single
+        title <- i18n$t("Model life tables")
+        # Many tables (an uploaded file) would make an unreadable chart: it
+        # then shows the table chosen below
+        if (length(unique(result$summary$Name)) > MLT_MAX_PLOTTED) {
+          name <- input$table_name %||% result$summary$Name[1]
+          single <- single[single$Name == name, , drop = FALSE]
+          title <- name
+        }
+        p <- mlt_plot(single, measure, title = title,
                       x_label = i18n$t("Age"), y_label = i18n$t(MLT_PLOT_MEASURES[[measure]]),
                       age_label = i18n$t("Age"))
         plotly::ggplotly(p, tooltip = "text") |> plotly::config(displayModeBar = FALSE)

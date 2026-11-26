@@ -233,8 +233,139 @@ MLT_PLOT_MEASURES <- c(
 #' @noRd
 MLT_MESSAGE_TEMPLATES <- c(
   "%s = %s is outside the range of this model life table family for this sex (%s to %s)",
-  "A value of %s is required"
+  "A value of %s is required",
+  "Your file has no %s column (for example %s)",
+  "Your file has %s rows: build at most %s life tables at a time. Keep the rows you need (for example some years or areas) and upload the file again"
 )
+
+#' Most life tables drawn together on the chart
+#' @noRd
+MLT_MAX_PLOTTED <- 12
+
+#' Most life tables built from one uploaded file
+#'
+#' About 20 ms each: 2,000 tables take some 40 seconds, during which the
+#' app's R process serves no one else.
+#' @noRd
+MLT_MAX_UPLOAD_ROWS <- 2000
+
+#' Column names read as each indicator in an uploaded file
+#'
+#' Compared ignoring case, `_`, `.` and spaces (`q0_5` is `q05`); `X1q0` is
+#' how `1q0` reads from a CSV file.
+#' @noRd
+MLT_UPLOAD_ALIASES <- list(
+  e0 = c("e0", "ex0", "lifeexpectancy", "lifeexpectancyatbirth"),
+  `1q0` = c("1q0", "x1q0", "q0", "q1", "q01", "imr"),
+  `5q0` = c("5q0", "x5q0", "q5", "q05", "u5mr"),
+  `45q15` = c("45q15", "x45q15", "q1560", "q1545", "q4515"),
+  `35q15` = c("35q15", "x35q15", "q1550", "q1535", "q3515")
+)
+
+#' Indicator columns of an uploaded file
+#'
+#' @param df Uploaded data.
+#' @return Named character vector: the column of each indicator found, named
+#'   by indicator (`e0`, `1q0`, `5q0`, `45q15`, `35q15`).
+#' @noRd
+mlt_upload_columns <- function(df) {
+  key <- gsub("[_. ]", "", tolower(names(df)))
+  found <- vapply(MLT_UPLOAD_ALIASES, function(aliases) {
+    hit <- which(key %in% aliases)
+    if (length(hit) == 0) NA_character_ else names(df)[hit[1]]
+  }, character(1))
+  found[!is.na(found)]
+}
+
+#' Life tables to build from an uploaded file
+#'
+#' One row per life table: a Sex column (Female or Male, f / m, or the UN
+#' codes 1 male and 2 female), the indicator columns the method needs, and
+#' any other columns, which name the tables (for example district and year).
+#' Columns that hold one value only, and number codes that repeat a name
+#' column (`district_code` beside `district_name`), are left out of the names.
+#'
+#' @param df Uploaded data (`read_uploaded_file()`).
+#' @param method `"match"` or `"combin"`.
+#' @param indicator Indicator of MATCH.
+#' @param adult_indicator Adult indicator of COMBIN.
+#' @param max_rows Most rows accepted.
+#' @return List with `requests` (as `run_mlt()` takes them: `Name`, `Sex`
+#'   codes, `value` or `q1`, `q5` and `adult`), `name_columns` and
+#'   `value_columns` (indicator = column).
+#' @noRd
+mlt_requests_from_upload <- function(df, method = "match", indicator = "e0",
+                                     adult_indicator = "45q15", max_rows = MLT_MAX_UPLOAD_ROWS) {
+  df <- as.data.frame(df, stringsAsFactors = FALSE)
+  # Rows left empty at the end of a spreadsheet are skipped
+  empty <- if (nrow(df) == 0) logical(0) else {
+    apply(df, 1, function(r) all(is.na(r) | !nzchar(trimws(as.character(r)))))
+  }
+  df <- df[!empty, , drop = FALSE]
+  key <- gsub("[_. ]", "", tolower(names(df)))
+  sex_col <- names(df)[match(c("sex", "sexid", "sexname"), key)]
+  sex_col <- sex_col[!is.na(sex_col)][1]
+  if (is.na(sex_col)) {
+    stop("Your file needs a Sex column (Female or Male)")
+  }
+  found <- mlt_upload_columns(df)
+  wanted <- if (identical(method, "combin")) c("1q0", "5q0", adult_indicator) else indicator
+  examples <- vapply(wanted, function(w) paste(MLT_UPLOAD_ALIASES[[w]][1:2], collapse = ", "), character(1))
+  if (identical(method, "combin")) {
+    if (!adult_indicator %in% names(found)) {
+      stop(sprintf("Your file has no %s column (for example %s)", adult_indicator, examples[[adult_indicator]]))
+    }
+    if (!any(c("1q0", "5q0") %in% names(found))) {
+      stop(sprintf("Your file has no %s column (for example %s)", "1q0 / 5q0", "1q0, 5q0, q5"))
+    }
+  } else if (!indicator %in% names(found)) {
+    stop(sprintf("Your file has no %s column (for example %s)", indicator, examples[[indicator]]))
+  }
+  if (nrow(df) > max_rows) {
+    stop(sprintf("Your file has %s rows: build at most %s life tables at a time. Keep the rows you need (for example some years or areas) and upload the file again",
+                 format(nrow(df), big.mark = ","), format(max_rows, big.mark = ",")))
+  }
+
+  # Columns that name the tables
+  candidates <- setdiff(names(df), c(sex_col, found))
+  if (nrow(df) > 1) {
+    candidates <- candidates[vapply(candidates, function(col) length(unique(df[[col]])) > 1, logical(1))]
+  }
+  text_cols <- candidates[!vapply(df[candidates], is.numeric, logical(1))]
+  codes <- vapply(candidates, function(col) {
+    is.numeric(df[[col]]) && any(vapply(text_cols, function(tc) {
+      length(unique(paste(df[[col]], df[[tc]]))) == length(unique(df[[col]])) &&
+        length(unique(df[[col]])) == length(unique(df[[tc]]))
+    }, logical(1)))
+  }, logical(1))
+  name_cols <- candidates[!codes]
+  names_out <- if (length(name_cols) == 0) {
+    paste("Table", seq_len(nrow(df)))
+  } else {
+    do.call(paste, c(lapply(df[name_cols], function(x) trimws(as.character(x))), sep = " - "))
+  }
+
+  # Tables are told apart by name: with both sexes under one name, the sex is
+  # added to it
+  if (anyDuplicated(names_out)) {
+    names_out <- paste(names_out, trimws(as.character(df[[sex_col]])), sep = " - ")
+  }
+
+  sex_raw <- trimws(as.character(df[[sex_col]]))
+  sex_raw[sex_raw == "1"] <- "male"
+  sex_raw[sex_raw == "2"] <- "female"
+  requests <- data.frame(Name = names_out, Sex = mlt_sex_from_input(sex_raw), stringsAsFactors = FALSE)
+  value <- function(ind) if (ind %in% names(found)) mlt_parse_number(df[[found[[ind]]]]) else rep(NA_real_, nrow(df))
+  if (identical(method, "combin")) {
+    requests$q1 <- value("1q0")
+    requests$q5 <- value("5q0")
+    requests$adult <- value(adult_indicator)
+  } else {
+    requests$value <- value(indicator)
+  }
+  used <- found[names(found) %in% wanted]
+  list(requests = requests, name_columns = name_cols, value_columns = used)
+}
 
 #' Sex code from what was typed in the input table
 #'
