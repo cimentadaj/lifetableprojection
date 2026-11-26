@@ -541,7 +541,7 @@ orphanhood_module_server <- function(input, output, session) {
         req(shared$group_selection_passed())
         details <- tryCatch(shared$validation_details(), error = function(e) NULL)
         if (!is.null(details) && is.data.frame(details)) {
-          if (!all(details$pass == "Pass")) {
+          if (!validation_can_continue(details)) {
             return(NULL)
           }
         }

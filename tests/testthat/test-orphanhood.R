@@ -185,7 +185,7 @@ test_that("the Timaeus two-census method asks for respondents aged 15 to 24", {
 
 test_that("validation passes on clean data and has the standard format", {
   res <- check_data_orphanhood(iraq)
-  expect_named(res, c("check", "message", "pass"))
+  expect_named(res, c("check", "message", "pass", ".id"))
   expect_true(all(res$pass == "Pass"))
   expect_true(all(check_data_orphanhood(panama)$pass == "Pass"))
 })

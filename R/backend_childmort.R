@@ -1,7 +1,7 @@
 #' Child Mortality (Brass) Backend
 #'
-#' Server-side helpers for the child mortality module. They wrap
-#' `MortIndEst::childmort_brass()`, which estimates probabilities of dying in
+#' Server-side helpers for the child mortality module. They compute
+#' `MortIndEst::childmort_brass()` (see `childmort_brass_fast()`), which estimates probabilities of dying in
 #' childhood from children ever born (CEB) and children dead (CD) or surviving
 #' (CS) reported by women in five-year age groups 15-19 to 45-49 (UN Manual X,
 #' 1983), and translates each estimate, through the matching model life table,
@@ -52,10 +52,9 @@ CHILDMORT_INDICATORS <- c(
   qx = "Probability of dying, q(x)"
 )
 
-#' Packages `childmort_brass()` needs on the search path: ggplot2 for its
-#' plot, and MortIndEst itself for its lazy-loaded `modelLTx1_both` data
+#' Coefficients and model life tables read once from MortIndEst
 #' @noRd
-CHILDMORT_PACKAGES <- c("ggplot2", "MortIndEst")
+childmort_cache <- new.env(parent = emptyenv())
 
 #' Messages with values (column names), as templates for translation
 #' @noRd
@@ -87,35 +86,90 @@ childmort_num <- function(x) {
 
 #' Standardise child mortality input columns
 #'
-#' Matches column names ignoring case, `_`, `.` and spaces, and accepts `W` for
-#' `Women`. No values are derived here: see [childmort_children()].
+#' Matches column names ignoring case, `_`, `.` and spaces, and accepts the
+#' names of common tabulations: `W` for `Women`, `age_group` for `Age`, `P`
+#' (parity) for average `CEB`, `survm` for average `CS`, `CensusDate` for
+#' `Date` and `SexID` (1 male, 2 female, 3 both) for `Sex`.
+#'
+#' Ages given as labels (`15-19`, `15 - 20`) become their lower bound. Rows of
+#' a `Total` age and of the five-year groups the Brass method does not use
+#' (`10-14`, `50-54`, ...) are dropped, so a full tabulation can be uploaded
+#' as it is. A `Year` column without `Month` that holds decimal years
+#' (`2024.36`) is used as the `Date`. No values are derived here: see
+#' [childmort_children()].
 #'
 #' @param data Data frame of child mortality data.
 #' @return Data frame with standard column names (`Age`, `Women`, `CEB`, `CD`,
-#'   `CS`, `PropDead`, `Date`, `Year`, `Month`), keeping all other columns.
+#'   `CS`, `PropDead`, `Date`, `Year`, `Month`, `Sex`), keeping all other
+#'   columns.
 #' @noRd
 prepare_childmort_input <- function(data) {
   data <- as.data.frame(data)
   key <- gsub("[_. ]", "", tolower(names(data)))
+  # Aliases in order of preference: with both Sex and SexID, Sex is used
   aliases <- list(
-    Age = "age",
+    Age = c("age", "agegroup", "agegrp", "agestart"),
     Women = c("women", "w"),
-    CEB = "ceb",
+    CEB = c("ceb", "p", "parity"),
     CD = "cd",
-    CS = "cs",
+    CS = c("cs", "survm"),
     PropDead = c("propdead", "pd"),
-    Date = "date",
+    Date = c("date", "censusdate", "surveydate"),
     Year = "year",
-    Month = "month"
+    Month = "month",
+    Sex = c("sex", "sexid")
   )
   for (std in names(aliases)) {
-    hit <- which(key %in% aliases[[std]])
-    if (length(hit) > 0 && !std %in% names(data)) {
-      names(data)[hit[1]] <- std
+    if (std %in% names(data)) next
+    for (alias in aliases[[std]]) {
+      hit <- which(key == alias)
+      if (length(hit) > 0) {
+        names(data)[hit[1]] <- std
+        break
+      }
     }
   }
+
+  if ("Age" %in% names(data)) {
+    if (!is.numeric(data$Age)) {
+      data <- data[!is_total_age_label(data$Age), , drop = FALSE]
+      start <- age_label_start(data$Age)
+      # Labels that are not ages stay as they are, for validation to report
+      if (!anyNA(start[!is.na(data$Age)])) data$Age <- start
+    }
+    age <- childmort_num(data$Age)
+    unused <- !is.na(age) & age %% 5 == 0 & !age %in% CHILDMORT_AGES
+    data <- data[!unused, , drop = FALSE]
+  }
+
+  if ("Year" %in% names(data) && !any(c("Month", "Date") %in% names(data))) {
+    year <- childmort_num(data$Year)
+    if (any(!is.na(year) & year %% 1 != 0)) {
+      names(data)[names(data) == "Year"] <- "Date"
+    }
+  }
+  rownames(data) <- NULL
   data
 }
+
+#' Sex of the children, as `"female"`, `"male"` or `"both"`
+#'
+#' @param x Values of a `Sex` column: female / male / both, total, their
+#'   first letters, or the UN codes 1 (male), 2 (female) and 3 (both sexes).
+#' @return Character vector, `NA` for values not recognised.
+#' @noRd
+childmort_sex_value <- function(x) {
+  v <- tolower(gsub("\\s+", " ", trimws(as.character(x))))
+  out <- rep(NA_character_, length(v))
+  out[v %in% c("f", "female", "females", "girls", "2")] <- "female"
+  out[v %in% c("m", "male", "males", "boys", "1")] <- "male"
+  out[v %in% c("b", "both", "both sexes", "bothsexes", "total", "t", "all", "3")] <- "both"
+  out
+}
+
+#' Message when a group has no single, recognised sex
+#' @noRd
+CHILDMORT_SEX_MESSAGE <- "Sex must be female, male or both (or total), with a single value in each group. With several sexes in one file, group the data by Sex."
 
 #' Which children columns the data provide
 #'
@@ -177,11 +231,15 @@ childmort_children <- function(df) {
   list(CEB = ceb, CD = cd, W = women)
 }
 
-#' Decimal year of the first day of a month
+#' Decimal year of the middle of a month
+#'
+#' Mortpak QFIVE places a census or survey taken in a given month at the
+#' middle of that month: its reference dates for Panama, September 1976, are
+#' those of 1976 + 8.5 / 12.
 #'
 #' @param year Year.
-#' @param month Month (1 to 12); the day is the 1st, as in Mortpak.
-#' @return Decimal year (DemoTools' day-of-year convention).
+#' @param month Month (1 to 12).
+#' @return Decimal year, `year + (month - 0.5) / 12`.
 #' @noRd
 childmort_decimal_date <- function(year, month = 1) {
   year <- as.integer(year)
@@ -190,7 +248,7 @@ childmort_decimal_date <- function(year, month = 1) {
       month < 1 || month > 12) {
     stop("A date of observation is required")
   }
-  DemoTools::dec.date(as.Date(sprintf("%04d-%02d-01", year, month)))
+  year + (month - 0.5) / 12
 }
 
 #' Build one validation row in the app's standard format
@@ -221,6 +279,17 @@ check_childmort_group <- function(df) {
   ))
   if (!has_cols) {
     return(do.call(rbind, rows))
+  }
+
+  # Several sexes in one group would repeat every age: the age checks below
+  # would only repeat this one
+  if ("Sex" %in% names(df)) {
+    sx <- unique(childmort_sex_value(df$Sex))
+    sex_bad <- length(sx) != 1 || anyNA(sx)
+    rows[[length(rows) + 1]] <- childmort_check_row("check Sex", sex_bad, CHILDMORT_SEX_MESSAGE)
+    if (sex_bad) {
+      return(do.call(rbind, rows))
+    }
   }
 
   required <- c("Age", if (type$counts) "Women", type$columns)
@@ -263,11 +332,21 @@ check_childmort_group <- function(df) {
   kids <- childmort_children(ordered)
   ceb <- kids$CEB
   cd <- kids$CD
+  # With CEB and CS, negative children dead mean more children surviving than
+  # ever born, typically when the two come from different numbers of women
+  cs_above_ceb <- identical(type$columns, c("CEB", "CS")) && any(!is.na(cd) & cd < 0)
   rows[[length(rows) + 1]] <- childmort_check_row(
     "check non-negative children",
-    any(!is.na(ceb) & ceb < 0) || any(!is.na(cd) & cd < 0),
+    any(!is.na(ceb) & ceb < 0) || (!cs_above_ceb && any(!is.na(cd) & cd < 0)),
     "Children ever born and children dead cannot be negative"
   )
+  if (cs_above_ceb) {
+    rows[[length(rows) + 1]] <- childmort_check_row(
+      "check children surviving within children ever born",
+      TRUE,
+      "Children surviving cannot exceed children ever born. Check that both refer to the same women"
+    )
+  }
 
   # With PropDead, children dead are derived from it: the PropDead check below
   # already covers values above 1, so this one would only repeat it
@@ -323,6 +402,12 @@ check_childmort_group <- function(df) {
       length(v) != 1 || v < 1900 || v > 2100,
       "Date must be a single decimal year (for example 1976.5) in each group"
     )
+  } else if ("Year" %in% names(df) && !"Month" %in% names(df)) {
+    rows[[length(rows) + 1]] <- childmort_check_row(
+      "check Year and Month",
+      TRUE,
+      "A Year column needs a Month column. Or give the date as a decimal year (for example 2014.67) in a Date column"
+    )
   } else if (any(c("Year", "Month") %in% names(df))) {
     y <- unique(stats::na.omit(childmort_num(df$Year)))
     m <- unique(stats::na.omit(childmort_num(df$Month)))
@@ -350,7 +435,11 @@ check_data_childmort <- function(data) {
     data$.id <- "all"
   }
   split_data <- split(data, data$.id)
-  do.call(rbind, lapply(split_data, check_childmort_group))
+  do.call(rbind, lapply(names(split_data), function(id) {
+    rows <- check_childmort_group(split_data[[id]])
+    rows$.id <- id
+    rows
+  }))
 }
 
 #' Validate Child Mortality Data
@@ -394,21 +483,160 @@ childmort_group_date <- function(df, date_obs) {
   as.numeric(date_obs)
 }
 
-#' Is each estimate inside the range of its model life tables?
+#' Multiplier coefficients of the Brass method, from MortIndEst
 #'
-#' `childmort_brass()` uses the nearest level, with only a message, when an
-#' estimate falls outside the model life tables; this flags those rows.
+#' `MortIndEst::childmort_brass()` defines the Trussell and Palloni-Heligman
+#' coefficients inside its body; they are read from there once, so the numbers
+#' stay those of MortIndEst.
 #'
-#' @param estimates Estimates with `family`, `x` and `lx`.
-#' @param sex Sex of the model life tables.
-#' @return Logical vector.
+#' @return List with data frames `trussell` and `palloni_helligman`.
 #' @noRd
-childmort_in_range <- function(estimates, sex) {
-  mlt <- MortIndEst::modelLTx1_both
-  vapply(seq_len(nrow(estimates)), function(i) {
-    ref <- mlt$lx[mlt$family == estimates$family[i] & mlt$sex == sex & mlt$age == estimates$x[i]]
-    length(ref) > 0 && estimates$lx[i] >= min(ref) && estimates$lx[i] <= max(ref)
-  }, logical(1))
+childmort_coefficients <- function() {
+  if (is.null(childmort_cache$coef)) {
+    env <- new.env(parent = baseenv())
+    wanted <- c("coef_trussell", "coef_palloni_helligman")
+    for (expr in as.list(body(MortIndEst::childmort_brass))[-1]) {
+      if (is.call(expr) && identical(expr[[1]], as.name("<-")) &&
+          is.name(expr[[2]]) && as.character(expr[[2]]) %in% wanted) {
+        eval(expr, env)
+      }
+    }
+    if (!all(wanted %in% ls(env))) {
+      stop("MortIndEst::childmort_brass() no longer defines the multiplier coefficients")
+    }
+    childmort_cache$coef <- list(
+      trussell = env$coef_trussell,
+      palloni_helligman = env$coef_palloni_helligman
+    )
+  }
+  childmort_cache$coef
+}
+
+#' Model life tables of one family and sex, from MortIndEst
+#'
+#' @param family Model life table family.
+#' @param sex `"female"`, `"male"` or `"both"`.
+#' @return Rows of `MortIndEst::modelLTx1_both` for that family and sex, in
+#'   their original order (`e0`, `age`, `mx1`, `qx1`, `lx`, `ex1`).
+#' @noRd
+childmort_mlt_table <- function(family, sex) {
+  if (is.null(childmort_cache$mlt)) {
+    childmort_cache$mlt <- new.env(parent = emptyenv())
+  }
+  key <- paste(family, sex, sep = "|")
+  if (is.null(childmort_cache$mlt[[key]])) {
+    mlt <- MortIndEst::modelLTx1_both
+    childmort_cache$mlt[[key]] <- mlt[mlt$family == family & mlt$sex == sex,
+                                      c("e0", "age", "mx1", "qx1", "lx", "ex1")]
+  }
+  childmort_cache$mlt[[key]]
+}
+
+#' Brass child mortality estimates, as `MortIndEst::childmort_brass()`
+#'
+#' The same calculation as `MortIndEst::childmort_brass()` (pinned version),
+#' for one multiplier variant and sex. That function always interpolates the
+#' model life tables of both variants, all nine families and three sexes,
+#' then keeps the requested ones, which takes about two seconds per group;
+#' this interpolates only the requested ones. The tests check that both give
+#' the same numbers.
+#'
+#' @param CEB,CD,W Children ever born, children dead and women (or `W = 1`
+#'   with averages per woman), for women aged 15-19 to 45-49.
+#' @param age Women's age groups, `seq(15, 45, 5)`.
+#' @param variant `"trussell"` or `"palloni_helligman"`.
+#' @param mlt_model Model life table family, or `NULL` for all of the variant.
+#' @param sex `"female"`, `"male"` or `"both"`.
+#' @param date_obs Decimal year of observation.
+#' @param mam Mean age at maternity (Palloni-Heligman).
+#' @return List with `qx_estimate`, `table_output` and `mlts_interp` as
+#'   returned by `childmort_brass()`, and `in_range`, whether each row of
+#'   `qx_estimate` falls inside the model life tables (outside, the nearest
+#'   level is used).
+#' @noRd
+childmort_brass_fast <- function(CEB, CD, W, age, variant, mlt_model = NULL, sex,
+                                 date_obs, mam = 27) {
+  # Input checks of childmort_brass()
+  if (length(CEB) != 7 || any(CEB <= 0)) stop("CEB must have seven positive values")
+  if (!length(W) %in% c(1, 7) || any(W <= 0)) stop("W must have one or seven positive values")
+  if (length(age) != 7 || any(age != seq(15, 45, 5))) stop("age must be seq(15, 45, 5), in that order")
+  if (length(CD) != 7 || any(CD < 0 | CD > CEB)) stop("CD must have seven values between zero and CEB")
+  if (length(date_obs) != 1 || !is.finite(date_obs)) {
+    stop("date_obs must be a single valid date or finite decimal year")
+  }
+
+  px <- CEB / W
+  dx <- CD / CEB
+  ratios <- c(1, px[1] / px[2], px[2] / px[3])
+  coef <- childmort_coefficients()[[variant]]
+  models <- unique(coef$model)
+  if (!is.null(mlt_model)) models <- models[models == mlt_model]
+
+  qx_estimate <- do.call(rbind, lapply(models, function(model) {
+    cm <- coef[coef$model == model, , drop = FALSE]
+    if (identical(variant, "trussell")) {
+      k <- as.matrix(cm[, c("ai", "bi", "ci")]) %*% ratios
+      t <- as.matrix(cm[, c("di", "ei", "fi")]) %*% ratios
+    } else {
+      k <- as.matrix(cm[, c("ai", "bi", "ci", "di")]) %*% c(ratios, mam)
+      t <- as.matrix(cm[, c("ei", "fi", "gi")]) %*% ratios
+    }
+    qx <- as.vector(k) * dx
+    data.frame(mlt_model = model, variant = variant, age = age, lx = 1 - qx, qx = qx,
+               x = CHILDMORT_X, t = as.vector(t), date_t = date_obs - as.vector(t),
+               stringsAsFactors = FALSE)
+  }))
+
+  # Each estimate lies between two levels of its model life tables at age x:
+  # the tables of those levels are blended linearly
+  interpolated <- lapply(seq_len(nrow(qx_estimate)), function(i) {
+    est <- qx_estimate[i, ]
+    tab <- childmort_mlt_table(est$mlt_model, sex)
+    at_x <- tab[tab$age == est$x, , drop = FALSE]
+    distances <- at_x$lx - est$lx
+    lower <- which(distances <= 0)
+    higher <- which(distances >= 0)
+    in_range <- length(lower) > 0 && length(higher) > 0
+    if (in_range) {
+      lower <- lower[which.max(distances[lower])]
+      higher <- higher[which.min(distances[higher])]
+    } else {
+      lower <- higher <- which.min(abs(distances))
+    }
+    levels <- at_x$e0[c(lower, higher)]
+    best <- distances[c(lower, higher)]
+    w <- if (sum(abs(best)) == 0) c(0.5, 0.5) else abs(best) / sum(abs(best))
+    lo <- tab[tab$e0 == levels[1], , drop = FALSE]
+    hi <- tab[tab$e0 == levels[2], , drop = FALSE]
+    blend <- function(col) lo[[col]] * (1 - w[1]) + hi[[col]] * w[1]
+    list(
+      table = data.frame(
+        mlt_model = est$mlt_model, variant = est$variant, age = est$age, sex = sex,
+        x = est$x, lx = est$lx, date_t = est$date_t, age_mlt = lo$age,
+        mx_mlt = blend("mx1"), qx_mlt = blend("qx1"), lx_mlt = blend("lx"), ex_mlt = blend("ex1"),
+        stringsAsFactors = FALSE
+      ),
+      in_range = in_range
+    )
+  })
+
+  mlts_interp <- do.call(rbind, lapply(interpolated, `[[`, "table"))
+  table_output <- do.call(rbind, lapply(interpolated, function(r) {
+    tb <- r$table
+    l1 <- tb$lx_mlt[tb$age_mlt == 1]
+    l5 <- tb$lx_mlt[tb$age_mlt == 5]
+    data.frame(age = tb$age[1], variant = tb$variant[1], mlt_model = tb$mlt_model[1],
+               sex = sex, date_t = tb$date_t[1], q0 = 1 - l1, q1_4 = 1 - l5 / l1,
+               q0_5 = 1 - l5, e0 = tb$ex_mlt[tb$age_mlt == 0], stringsAsFactors = FALSE)
+  }))
+  rownames(qx_estimate) <- rownames(mlts_interp) <- rownames(table_output) <- NULL
+
+  list(
+    qx_estimate = qx_estimate,
+    table_output = table_output,
+    mlts_interp = mlts_interp,
+    in_range = vapply(interpolated, `[[`, logical(1), "in_range")
+  )
 }
 
 #' Estimate child mortality for a single group
@@ -417,7 +645,8 @@ childmort_in_range <- function(estimates, sex) {
 #' @param variant `"trussell"` or `"palloni_helligman"`.
 #' @param mlt_model Model life table family valid for `variant`, or `"all"`
 #'   for every family of the variant.
-#' @param sex Sex of the model life tables: `"both"`, `"female"` or `"male"`.
+#' @param sex Sex of the model life tables: `"both"`, `"female"` or `"male"`,
+#'   used when the data have no `Sex` column.
 #' @param date_obs Decimal year of the census or survey, used when the data
 #'   carry no date columns.
 #' @param mam Mean age at maternity (Palloni-Heligman only).
@@ -428,23 +657,26 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
   df <- df[order(childmort_num(df$Age)), , drop = FALSE]
   date_obs <- childmort_group_date(df, date_obs)
   kids <- childmort_children(df)
+  if ("Sex" %in% names(df)) {
+    sx <- unique(childmort_sex_value(df$Sex))
+    if (length(sx) != 1 || anyNA(sx)) stop(CHILDMORT_SEX_MESSAGE)
+    sex <- sx
+  }
 
-  res <- with_mortindest_deps(
-    suppressWarnings(suppressMessages(MortIndEst::childmort_brass(
-      CEB = kids$CEB,
-      CD = kids$CD,
-      W = kids$W,
-      age = childmort_num(df$Age),
-      variant = variant,
-      mlt_model = if (identical(mlt_model, "all")) NULL else mlt_model,
-      Sex = sex,
-      date_obs = date_obs,
-      mam = mam
-    ))),
-    extra = CHILDMORT_PACKAGES
+  res <- childmort_brass_fast(
+    CEB = kids$CEB,
+    CD = kids$CD,
+    W = kids$W,
+    age = childmort_num(df$Age),
+    variant = variant,
+    mlt_model = if (identical(mlt_model, "all")) NULL else mlt_model,
+    sex = sex,
+    date_obs = date_obs,
+    mam = mam
   )
 
   qx <- as.data.frame(res$qx_estimate)
+  qx$in_range <- res$in_range
   summary <- as.data.frame(res$table_output)
   est <- merge(
     qx,
@@ -470,9 +702,9 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
     q1_4 = est$q1_4,
     q0_5 = est$q0_5,
     e0 = est$e0,
+    in_range = est$in_range,
     stringsAsFactors = FALSE
   )
-  estimates$in_range <- childmort_in_range(estimates, sex)
   rownames(estimates) <- NULL
 
   list(estimates = estimates, mlt = as.data.frame(res$mlts_interp))
@@ -484,16 +716,17 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
 #' going when a single group fails.
 #'
 #' @param data Data frame with `Age` and children columns (see
-#'   [childmort_input_type()]), optional `Women`, `Date` or `Year`/`Month`,
-#'   and optionally `.id` / `.id_label`.
+#'   [childmort_input_type()]), optional `Women`, `Date` or `Year`/`Month`
+#'   and `Sex`, and optionally `.id` / `.id_label`.
 #' @param variant `"trussell"` (default) or `"palloni_helligman"`.
 #' @param mlt_model Model life table family valid for `variant`, or `"all"`.
-#' @param sex `"both"` (default), `"female"` or `"male"`.
+#' @param sex `"both"` (default), `"female"` or `"male"`, for data without a
+#'   `Sex` column (each group then takes its sex from that column).
 #' @param date_obs Decimal year of observation, used for groups without date
 #'   columns.
 #' @param mam Mean age at maternity (Palloni-Heligman only).
 #' @param year,month Year and month (1 to 12) of observation; when given they
-#'   set `date_obs` (first day of the month).
+#'   set `date_obs` (middle of the month, as in Mortpak).
 #' @return List with `estimates` (all groups, with `.id`), `mlt` (all groups),
 #'   `group_errors` (data frame of `.id` and `message`, zero rows when all groups
 #'   succeed) and `params`.
@@ -513,14 +746,15 @@ run_childmort <- function(data,
       mlt_model, variant, paste(families, collapse = ", ")
     ))
   }
-  if (!sex %in% CHILDMORT_SEXES) {
+  data <- prepare_childmort_input(data)
+  sex_from_data <- "Sex" %in% names(data)
+  if (!sex_from_data && !isTRUE(sex %in% CHILDMORT_SEXES)) {
     stop("sex should be 'both', 'female' or 'male'")
   }
   if (!is.null(year)) {
     date_obs <- childmort_decimal_date(year, month %||% 1)
   }
 
-  data <- prepare_childmort_input(data)
   by_group <- run_by_group(
     data,
     childmort_estimate_group,
@@ -536,7 +770,8 @@ run_childmort <- function(data,
     params = list(
       variant = variant,
       mlt_model = mlt_model,
-      sex = sex,
+      # NULL when each group takes its sex from the Sex column
+      sex = if (sex_from_data) NULL else sex,
       date_obs = date_obs,
       year = year,
       month = if (is.null(year)) NULL else (month %||% 1),
@@ -575,7 +810,7 @@ childmort_settings_items <- function(params) {
     value = c(
       if (pal) "Palloni-Heligman" else "Trussell",
       family_value,
-      unname(CHILDMORT_SEX_LABELS[params$sex]) %||% params$sex,
+      if (is.null(params$sex)) "Sex column of your data" else unname(CHILDMORT_SEX_LABELS[params$sex]) %||% params$sex,
       date_value
     ),
     translate_value = c(FALSE, TRUE, TRUE, is.null(params$year) && is.null(params$date_obs)),

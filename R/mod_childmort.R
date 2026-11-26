@@ -305,7 +305,7 @@ childmort_info_text <- function(params, n_groups = NULL) {
     "Trussell (Coale-Demeny model life tables)"
   }
   date_label <- if (!is.null(params$year)) {
-    sprintf("%04d-%02d (first day of the month; decimal year %s)",
+    sprintf("%04d-%02d (middle of the month, as in Mortpak; decimal year %s)",
             as.integer(params$year), as.integer(params$month %||% 1), format(round(params$date_obs, 3)))
   } else if (is.null(params$date_obs) || length(params$date_obs) == 0) {
     "taken from the Date or Year and Month columns"
@@ -323,8 +323,8 @@ childmort_info_text <- function(params, n_groups = NULL) {
       "",
       sprintf("Multiplier variant: %s", variant_label),
       sprintf("Model life table family: %s", if (identical(params$mlt_model, "all")) "all families of the variant" else params$mlt_model),
-      sprintf("Model life table sex: %s", params$sex),
-      if (identical(params$sex, "both")) "Both-sex model life tables use a sex ratio at birth of 1.04 males per female.",
+      sprintf("Model life table sex: %s", if (is.null(params$sex)) "taken from the Sex column of the data" else params$sex),
+      if (is.null(params$sex) || identical(params$sex, "both")) "Both-sex model life tables use a sex ratio at birth of 1.04 males per female.",
       sprintf("Date of observation: %s", date_label),
       if (identical(params$variant, "palloni_helligman")) {
         sprintf("Mean age at childbearing: %s", params$mam)
@@ -354,7 +354,8 @@ childmort_info_text <- function(params, n_groups = NULL) {
 #' Control values that apply to a child mortality run on the given data
 #'
 #' The date controls are `NULL` when the data carry a Date column or Year and
-#' Month columns, and the mean age at maternity is `NULL` for Trussell, so the
+#' Month columns, the sex control when they carry a Sex column, and the mean
+#' age at maternity is `NULL` for Trussell, so the
 #' settings summary and the change warning use only what the run used.
 #'
 #' @param input Module input.
@@ -364,10 +365,11 @@ childmort_info_text <- function(params, n_groups = NULL) {
 childmort_control_values <- function(input, data) {
   prepared <- if (is.null(data)) data.frame() else prepare_childmort_input(data)
   has_date <- "Date" %in% names(prepared) || all(c("Year", "Month") %in% names(prepared))
+  has_sex <- "Sex" %in% names(prepared)
   list(
     variant = input$variant,
     mlt_model = input$mlt_model,
-    sex = input$mlt_sex,
+    sex = if (has_sex) NULL else input$mlt_sex,
     year = if (has_date) NULL else input$date_year,
     month = if (has_date) NULL else input$date_month,
     mam = if (identical(input$variant, "palloni_helligman")) input$mam else NULL
@@ -452,13 +454,14 @@ childmort_module_server <- function(input, output, session) {
         shiny::tagList(
           shiny::p(shiny::strong(i18n$t("Required columns:"))),
           shiny::tags$ul(
-            shiny::tags$li(i18n$t("Age (lower bound of women's five-year age groups: 15, 20, 25, 30, 35, 40, 45)")),
+            shiny::tags$li(i18n$t("Age (lower bound of women's five-year age groups: 15, 20, 25, 30, 35, 40, 45, or labels such as 15-19). Total rows and other ages are ignored.")),
             shiny::tags$li(i18n$t("Counts, with a Women column (number of women): two of CEB (children ever born), CD (children dead) and CS (children surviving)")),
             shiny::tags$li(i18n$t("Or averages per woman, without a Women column: CEB and CS, or CEB and PropDead (proportion of children dead)"))
           ),
           shiny::p(shiny::strong(i18n$t("Optional columns:"))),
           shiny::tags$ul(
-            shiny::tags$li(i18n$t("Date (decimal year, e.g. 1976.5), or Year and Month of the census or survey. If absent, set them in the analysis step."))
+            shiny::tags$li(i18n$t("Date (decimal year, e.g. 1976.5), or Year and Month of the census or survey. If absent, set them in the analysis step.")),
+            shiny::tags$li(i18n$t("Sex of the children (female, male, or both / total), to take the model life table sex from your data. With several sexes in one file, group the data by Sex."))
           ),
           shiny::p(shiny::tags$em(i18n$t("Additional grouping columns are supported for batch analysis."))),
           shiny::strong(shiny::h3(i18n$t("Ready? Click 'Browse...' to select your file or start with our sample data."))),
@@ -549,7 +552,7 @@ childmort_module_server <- function(input, output, session) {
         details <- tryCatch(shared$validation_details(), error = function(e) NULL)
 
         if (!is.null(details) && is.data.frame(details)) {
-          if (!all(details$pass == "Pass")) {
+          if (!validation_can_continue(details)) {
             return(NULL)
           }
         }
@@ -579,6 +582,7 @@ childmort_module_server <- function(input, output, session) {
         df <- shared$data()
         prepared <- if (is.null(df)) data.frame() else prepare_childmort_input(df)
         has_date_col <- "Date" %in% names(prepared) || all(c("Year", "Month") %in% names(prepared))
+        has_sex_col <- "Sex" %in% names(prepared)
         months <- c("January", "February", "March", "April", "May", "June", "July",
                     "August", "September", "October", "November", "December")
 
@@ -610,17 +614,23 @@ childmort_module_server <- function(input, output, session) {
           # Family and mean age at maternity depend on the variant
           shiny::uiOutput(ns("childmort_family_ui")),
           shiny::uiOutput(ns("childmort_mam_ui")),
-          shiny.semantic::selectInput(
-            ns("mlt_sex"),
-            i18n$t("Model life table sex"),
-            choices = stats::setNames(CHILDMORT_SEXES, i18n$t(unname(CHILDMORT_SEX_LABELS[CHILDMORT_SEXES]))),
-            selected = shiny::isolate(input$mlt_sex) %||% "both"
-          ),
-          shiny::p(
-            class = "childmort-control-hint",
-            style = "font-size: 0.9em; color: #666; margin-top: 0.4em;",
-            i18n$t("Changes the 1q0, 4q1, 5q0 and life expectancy derived from the estimates; the q(x) estimates stay the same.")
-          ),
+          if (has_sex_col) {
+            shiny::p(i18n$t("Sex will be taken from your data"))
+          } else {
+            shiny::tagList(
+              shiny.semantic::selectInput(
+                ns("mlt_sex"),
+                i18n$t("Model life table sex"),
+                choices = stats::setNames(CHILDMORT_SEXES, i18n$t(unname(CHILDMORT_SEX_LABELS[CHILDMORT_SEXES]))),
+                selected = shiny::isolate(input$mlt_sex) %||% "both"
+              ),
+              shiny::p(
+                class = "childmort-control-hint",
+                style = "font-size: 0.9em; color: #666; margin-top: 0.4em;",
+                i18n$t("Changes the 1q0, 4q1, 5q0 and life expectancy derived from the estimates; the q(x) estimates stay the same.")
+              )
+            )
+          },
           if (has_date_col) {
             shiny::p(i18n$t("Date values will be taken from your data"))
           } else {

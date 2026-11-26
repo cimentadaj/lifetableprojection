@@ -383,7 +383,11 @@ check_data_orphanhood <- function(data) {
     data$.id <- "all"
   }
   split_data <- split(data, data$.id)
-  do.call(rbind, lapply(split_data, check_orphanhood_group))
+  do.call(rbind, lapply(names(split_data), function(id) {
+    rows <- check_orphanhood_group(split_data[[id]])
+    rows$.id <- id
+    rows
+  }))
 }
 
 #' Validate Orphanhood Data

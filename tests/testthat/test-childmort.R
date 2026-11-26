@@ -115,7 +115,7 @@ test_that("column names are matched ignoring case and W is accepted", {
 test_that("validation passes on clean data", {
   res <- check_data_childmort(panama)
   expect_true(all(res$pass == "Pass"))
-  expect_named(res, c("check", "message", "pass"))
+  expect_named(res, c("check", "message", "pass", ".id"))
 })
 
 test_that("validation flags missing children columns", {
@@ -243,14 +243,13 @@ test_that("Palloni-Heligman variant uses the mean age at maternity", {
   expect_true(is.na(run_childmort(panama, date_obs = 1976, mam = 30)$params$mam))
 })
 
-test_that("year and month set the date of observation (first of the month)", {
+test_that("year and month set the date of observation (middle of the month, as in Mortpak)", {
   res <- run_childmort(panama, year = 1976, month = 7)
-  expect_equal(res$params$date_obs, DemoTools::dec.date(as.Date("1976-07-01")))
+  expect_equal(res$params$date_obs, 1976 + 6.5 / 12)
   expect_equal(res$params$month, 7)
   jan <- run_childmort(panama, year = 1976, month = 1)
-  expect_equal(jan$params$date_obs, 1976)
-  expect_equal(res$estimates$date_t - jan$estimates$date_t,
-               rep(res$params$date_obs - 1976, 7))
+  expect_equal(jan$params$date_obs, 1976 + 0.5 / 12)
+  expect_equal(res$estimates$date_t - jan$estimates$date_t, rep(0.5, 7))
   expect_error(childmort_decimal_date(1976, 13), "date of observation")
 })
 
@@ -286,7 +285,7 @@ test_that("Date or Year and Month columns override the date per group", {
   expect_equal(d2 - d1, rep(4, 7))
   expect_true(all(d1 < 1976))
   ym <- run_childmort(transform(panama, Year = 1976, Month = 7), year = 2000, month = 1)
-  expect_equal(max(ym$estimates$date_t + ym$estimates$t_years), DemoTools::dec.date(as.Date("1976-07-01")))
+  expect_equal(max(ym$estimates$date_t + ym$estimates$t_years), 1976 + 6.5 / 12)
 })
 
 test_that("a missing date is reported as an error", {
@@ -395,7 +394,7 @@ test_that("analysis info text documents the run parameters", {
                                            sex = "both", year = 1976, month = 7, mam = 28)$params)
   expect_match(txt, "Palloni-Heligman")
   expect_match(txt, "Mean age at childbearing: 28")
-  expect_match(txt, "1976-07 (first day of the month", fixed = TRUE)
+  expect_match(txt, "1976-07 (middle of the month, as in Mortpak", fixed = TRUE)
   expect_match(txt, "sex ratio at birth of 1.04")
   expect_match(txt, "q0, q1_4, q0_5")
   txt_all <- childmort_info_text(list(variant = "trussell", mlt_model = "all",
@@ -458,4 +457,188 @@ test_that("controls overridden by the data are not used", {
                                     transform(panama, Year = 1976, Month = 7))
   expect_null(dated$year)
   expect_equal(dated$mam, 29)
+})
+
+test_that("the estimates are those of MortIndEst::childmort_brass()", {
+  # childmort_brass() interpolates every variant, family and sex (about two
+  # seconds per group); childmort_brass_fast() only the requested ones
+  inputs <- list(
+    counts = list(CEB = panama$CEB, CD = panama$CD, W = panama$Women),
+    averages = list(CEB = mortpak_template$CEB, CD = mortpak_template$CEB - mortpak_template$CS, W = 1),
+    outside_tables = list(CEB = panama$CEB, CD = round(panama$CEB * 0.6), W = panama$Women)
+  )
+  for (name in names(inputs)) {
+    d <- inputs[[name]]
+    ref <- with_mortindest_deps(suppressWarnings(suppressMessages(MortIndEst::childmort_brass(
+      CEB = d$CEB, CD = d$CD, W = d$W, date_obs = 1976.3, mam = 26.5
+    ))), extra = c("ggplot2", "MortIndEst"))
+    for (variant in c("trussell", "palloni_helligman")) {
+      for (sex in CHILDMORT_SEXES) {
+        fast <- childmort_brass_fast(d$CEB, d$CD, d$W, seq(15, 45, 5), variant, NULL, sex, 1976.3, 26.5)
+        keep <- function(x, by_sex = TRUE) {
+          x <- as.data.frame(x)
+          x <- x[x$variant == variant, , drop = FALSE]
+          if (by_sex) x <- x[x$sex == sex, , drop = FALSE]
+          rownames(x) <- NULL
+          x
+        }
+        label <- paste(name, variant, sex)
+        expect_equal(fast$qx_estimate, keep(ref$qx_estimate, by_sex = FALSE), tolerance = 1e-12, ignore_attr = TRUE, label = label)
+        expect_equal(fast$table_output, keep(ref$table_output), tolerance = 1e-12, ignore_attr = TRUE, label = label)
+        expect_equal(fast$mlts_interp, keep(ref$mlts_interp), tolerance = 1e-12, ignore_attr = TRUE, label = label)
+        # Outside the model life tables (the nearest level is used) exactly
+        # when no level lies on each side of the estimate
+        mlt <- MortIndEst::modelLTx1_both
+        inside <- vapply(seq_len(nrow(fast$qx_estimate)), function(i) {
+          ref_lx <- mlt$lx[mlt$family == fast$qx_estimate$mlt_model[i] & mlt$sex == sex &
+                             mlt$age == fast$qx_estimate$x[i]]
+          fast$qx_estimate$lx[i] >= min(ref_lx) && fast$qx_estimate$lx[i] <= max(ref_lx)
+        }, logical(1))
+        expect_equal(fast$in_range, inside, label = label)
+      }
+    }
+  }
+  expect_true(any(!childmort_brass_fast(panama$CEB, round(panama$CEB * 0.6), panama$Women,
+                                        seq(15, 45, 5), "trussell", NULL, "male", 1976)$in_range))
+  expect_error(childmort_brass_fast(replace(panama$CEB, 7, 0), panama$CD, panama$Women,
+                                    seq(15, 45, 5), "trussell", "West", "male", 1976),
+               "seven positive values")
+})
+
+# Mortpak QFIVE run (November 2026) on the Panama 1976
+# survey of UN Manual X (Table 49), by sex of the children: September 1976,
+# mean age at childbearing 27.5, sex ratio at birth 1.05
+test_that("Panama 1976 by sex of the children reproduces Mortpak QFIVE", {
+  df <- read_uploaded_file(test_path("fixtures", "childmort_panama_1976_by_sex.csv"))
+  df$.id <- as.integer(factor(df$Sex, levels = c("total", "male", "female")))
+  df$.id_label <- df$Sex
+  ref <- utils::read.csv(test_path("fixtures", "mortpak_qfive_panama_1976.csv"))
+  for (variant in c("trussell", "palloni_helligman")) {
+    res <- run_childmort(df, variant = variant, mlt_model = "all", sex = "female", mam = 27.5)
+    expect_equal(nrow(res$group_errors), 0)
+    expect_null(res$params$sex)
+    est <- res$estimates
+    expect_equal(nrow(est), 3 * 7 * length(CHILDMORT_FAMILIES[[variant]]))
+    m <- ref[match(paste(est$sex, est$family, est$Age), paste(ref$sex, ref$family, ref$age)), ]
+    expect_false(anyNA(m$qx))
+    expect_lt(max(abs(est$qx - m$qx)), 1e-7)
+    # Mortpak prints t and the reference dates to one decimal
+    expect_lt(max(abs(est$t_years - m$t_years)), 0.051)
+    expect_lt(max(abs(est$date_t - m$ref_date)), 0.051)
+    by_sex <- est$sex != "both"
+    for (col in c("q0", "q1_4", "q0_5")) {
+      expect_lt(max(abs(est[[col]] - m[[col]])[by_sex]), 5e-5, label = paste(variant, col))
+      # Both sexes differ more, probably because the both-sex tables use a sex
+      # ratio at birth of 1.04 where this Mortpak run used 1.05
+      expect_lt(max(abs(est[[col]] - m[[col]])[!by_sex]), 1e-3, label = paste(variant, col, "both"))
+    }
+    expect_lt(max(abs(est$e0 - m$e0)[by_sex]), 0.005)
+    expect_lt(max(abs(est$e0 - m$e0)[!by_sex]), 0.25)
+  }
+})
+
+test_that("a tabulation uploads as it is: age labels, Total rows, other ages and Sex", {
+  tab <- data.frame(
+    district_name = "Panama",
+    age_group = c(paste0(seq(15, 45, 5), "-", seq(19, 49, 5)), "10-14", "50-54", "Total"),
+    women = c(panama$Women, 100, 900, sum(panama$Women)),
+    ceb = c(panama$CEB, 1, 2000, sum(panama$CEB)),
+    cd = c(panama$CD, 0, 300, sum(panama$CD)),
+    sex = "male",
+    stringsAsFactors = FALSE
+  )
+  prepared <- prepare_childmort_input(tab)
+  expect_equal(prepared$Age, seq(15, 45, 5))
+  expect_true(all(c("Women", "CEB", "CD", "Sex") %in% names(prepared)))
+  expect_true(all(check_data_childmort(tab)$pass == "Pass"))
+  res <- run_childmort(tab, sex = "female", date_obs = 1976)
+  expect_equal(round(res$estimates$qx, 4), manual_x_qx)
+  # The sex comes from the data, not from the argument
+  expect_equal(unique(res$estimates$sex), "male")
+  expect_null(res$params$sex)
+  expect_equal(childmort_settings_items(res$params)$value[3], "Sex column of your data")
+  expect_match(childmort_info_text(res$params), "taken from the Sex column")
+  # Mortpak labels (15 - 20), dashes, open and under-five groups
+  expect_equal(age_label_start(c("15 - 20", "20–24", "<5", "85+", "Total", "x", "30")),
+               c(15, 20, 0, 85, NA, NA, 30))
+  expect_equal(is_total_age_label(c("Total", " all ages ", "15-19", NA)), c(TRUE, TRUE, FALSE, FALSE))
+  # Labels that are not ages are reported, not dropped
+  odd <- transform(panama, Age = c("15-19", "20-24", "25-29", "30-34", "35-39", "40-44", "older"))
+  expect_true("check numeric columns" %in% failed_checks(check_data_childmort(odd)))
+})
+
+test_that("Sex takes names, totals and UN codes, and SexID when there is no Sex", {
+  expect_equal(childmort_sex_value(c("Female", "MALE", "Both sexes", "total", "1", "2", "3", "x")),
+               c("female", "male", "both", "both", "male", "female", "both", NA))
+  coded <- transform(panama, SexID = 1)
+  expect_equal(unique(run_childmort(coded, date_obs = 1976)$estimates$sex), "male")
+  both_cols <- transform(panama, SexID = 1, Sex = "Female")
+  expect_equal(unique(run_childmort(both_cols, date_obs = 1976)$estimates$sex), "female")
+})
+
+test_that("several sexes in one group are reported once, saying how to fix it", {
+  two <- rbind(transform(panama, Sex = "male"), transform(panama, Sex = "female"))
+  chk <- check_data_childmort(two)
+  expect_equal(failed_checks(chk), "check Sex")
+  expect_match(chk$message[chk$pass == "Fail"], "group the data by Sex", fixed = TRUE)
+  expect_equal(failed_checks(check_data_childmort(transform(panama, Sex = "unknown"))), "check Sex")
+  # Grouped by Sex, each group takes its own sex: same q(x), other 1q0
+  two$.id <- rep(1:2, each = 7)
+  res <- run_childmort(two, date_obs = 1976)
+  expect_equal(nrow(res$group_errors), 0)
+  e1 <- res$estimates[res$estimates$.id == 1, ]
+  e2 <- res$estimates[res$estimates$.id == 2, ]
+  expect_equal(c(unique(e1$sex), unique(e2$sex)), c("male", "female"))
+  expect_equal(e1$qx, e2$qx)
+  expect_true(all(e1$q0 > e2$q0))
+  # The sex control is not used, so it is not compared or shown
+  input <- list(variant = "trussell", mlt_model = "West", mlt_sex = "both", date_year = 1976, date_month = "9")
+  expect_null(childmort_control_values(input, two)$sex)
+  expect_false(childmort_settings_changed(res$params, childmort_control_values(input, two)))
+})
+
+test_that("averages per woman named P and survm are read as CEB and CS", {
+  avg <- data.frame(age = paste0(seq(15, 45, 5), "-", seq(19, 49, 5)),
+                    P = mortpak_template$CEB, survm = mortpak_template$CS)
+  expect_true(all(c("Age", "CEB", "CS") %in% names(prepare_childmort_input(avg))))
+  res <- run_childmort(avg, variant = "palloni_helligman", mlt_model = "Latin", sex = "both",
+                       date_obs = 1974, mam = 26)
+  expect_lt(max(abs(res$estimates$q0 - mortpak_q0)), 0.0005)
+  # Surviving above ever born (different denominators) is refused, saying so
+  bad <- transform(avg, survm = P * 1.2)
+  chk <- check_data_childmort(bad)
+  expect_equal(failed_checks(chk), "check children surviving within children ever born")
+  expect_match(chk$message[chk$pass == "Fail"], "same women")
+})
+
+test_that("a decimal Year without Month is the date; a whole Year needs a Month", {
+  dec <- transform(panama, Year = 2024.36)
+  expect_true("Date" %in% names(prepare_childmort_input(dec)))
+  res <- run_childmort(dec, date_obs = 2000)
+  expect_equal(max(res$estimates$date_t + res$estimates$t_years), 2024.36)
+  chk <- check_data_childmort(transform(panama, Year = 2014))
+  expect_equal(failed_checks(chk), "check Year and Month")
+  expect_match(chk$message[chk$pass == "Fail"], "decimal year")
+  expect_true("Date" %in% names(prepare_childmort_input(transform(panama, CensusDate = 2014.67))))
+})
+
+test_that("an Excel upload of several sexes runs end to end", {
+  csv <- utils::read.csv(test_path("fixtures", "childmort_panama_1976_by_sex.csv"))
+  df <- read_uploaded_file(write_test_xlsx(csv, tempfile(fileext = ".xlsx")))
+  df$.id <- as.integer(factor(df$Sex))
+  res <- run_childmort(df, mlt_model = "West")
+  expect_equal(nrow(res$group_errors), 0)
+  expect_equal(nrow(res$estimates), 21)
+  expect_setequal(unique(res$estimates$sex), c("both", "female", "male"))
+})
+
+test_that("the new validation messages have French and Spanish", {
+  tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
+  msgs <- c(CHILDMORT_SEX_MESSAGE,
+            "Children surviving cannot exceed children ever born. Check that both refer to the same women",
+            "A Year column needs a Month column. Or give the date as a decimal year (for example 2014.67) in a Date column",
+            "Sex column of your data")
+  expect_equal(setdiff(msgs, tr$en), character(0))
+  hits <- tr[tr$en %in% msgs, ]
+  expect_true(all(nzchar(hits$fr) & nzchar(hits$es)))
 })

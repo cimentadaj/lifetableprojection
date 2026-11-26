@@ -499,7 +499,7 @@ intercensal_module_server <- function(input, output, session) {
         }
         req(shared$group_selection_passed())
         details <- tryCatch(shared$validation_details(), error = function(e) NULL)
-        if (!is.null(details) && is.data.frame(details) && !all(details$pass == "Pass")) {
+        if (!is.null(details) && is.data.frame(details) && !validation_can_continue(details)) {
           return(NULL)
         }
         shiny::actionButton(ns("go_to_analysis"), i18n$t("Continue"), class = "ui blue button")

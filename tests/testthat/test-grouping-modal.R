@@ -97,3 +97,20 @@ test_that("the modal does not autofocus the column search box", {
     expect_match(html, "modal('setting', 'autofocus', false)", fixed = TRUE)
   })
 })
+
+test_that("grouping columns are checked against the age column, whatever its name", {
+  tab <- data.frame(district = rep(c("A", "B"), each = 6),
+                    sex = rep(rep(c("female", "male"), each = 3), 2),
+                    age_group = rep(c("15-19", "20-24", "Total"), 4))
+  by_district <- ODAPbackend:::create_groupid(tab, "district")
+  by_both <- ODAPbackend:::create_groupid(tab, c("district", "sex"))
+  expect_false(groups_identify_rows(by_district))
+  expect_true(groups_identify_rows(by_both))
+  # Same answer as ODAPbackend's check when the column is named Age
+  named <- by_both
+  names(named)[names(named) == "age_group"] <- "Age"
+  expect_equal(groups_identify_rows(named), ODAPbackend:::check_groupid(named))
+  expect_equal(upload_age_column(data.frame(AgeStart = 1, age_group = 1)), "age_group")
+  expect_null(upload_age_column(data.frame(x = 1)))
+  expect_false(groups_identify_rows(transform(by_both, age_group = NULL)))
+})

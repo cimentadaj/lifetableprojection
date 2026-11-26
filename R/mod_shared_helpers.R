@@ -387,15 +387,97 @@ create_shared_data_context <- function(module_id, input, output, session, i18n, 
   )
 }
 
-#' Validation results as a table in the selected language
+#' Groups whose checks all pass, and groups with a failed check
 #'
-#' @param results Validation results (`check`, `message`, `pass`).
+#' @param results Validation results with a `.id` column (one row per check
+#'   and group).
+#' @return List with `passed` and `failed` group ids, or `NULL` when the
+#'   results have no `.id`.
+#' @noRd
+validation_groups <- function(results) {
+  if (is.null(results) || !".id" %in% names(results) || nrow(results) == 0) {
+    return(NULL)
+  }
+  ok <- tapply(results$pass == "Pass", as.character(results$.id), all)
+  list(passed = names(ok)[ok], failed = names(ok)[!ok])
+}
+
+#' Can the analysis go on after validation?
+#'
+#' Yes when every check passes, or, with groups, when at least one group
+#' passes all its checks: the groups that fail are skipped by the run, which
+#' reports them, as one broken group does not stop the others.
+#'
+#' @param results Validation results, optionally with `.id`.
+#' @return `TRUE` or `FALSE`.
+#' @noRd
+validation_can_continue <- function(results) {
+  if (is.null(results) || !is.data.frame(results) || nrow(results) == 0 ||
+      all(results$pass == "Pass")) {
+    return(TRUE)
+  }
+  groups <- validation_groups(results)
+  !is.null(groups) && length(groups$passed) > 0
+}
+
+#' Labels of the groups of the shared data, by group id
+#' @noRd
+validation_group_labels <- function(shared) {
+  df <- tryCatch(shared$data(), error = function(e) NULL)
+  if (is.null(df) || !all(c(".id", ".id_label") %in% names(df))) {
+    return(NULL)
+  }
+  first <- !duplicated(df$.id)
+  stats::setNames(as.character(df$.id_label[first]), as.character(df$.id[first]))
+}
+
+#' One line per failed check message, naming the groups it affects
+#'
+#' @param results Validation results, optionally with `.id`.
 #' @param i18n Translator object.
 #' @param templates Message templates with `%s` (see [translate_messages()]).
+#' @param labels Group labels by group id (see [validation_group_labels()]).
+#' @return Character vector: each translated message once, followed, when the
+#'   data have several groups, by the group (or the number of groups and the
+#'   first three).
+#' @noRd
+validation_failure_lines <- function(results, i18n, templates, labels = NULL) {
+  failed <- results[results$pass != "Pass", , drop = FALSE]
+  messages <- translate_messages(failed$message, i18n, templates)
+  several <- ".id" %in% names(results) && length(unique(results$.id)) > 1
+  if (!several) {
+    return(unique(messages))
+  }
+  ids <- as.character(failed$.id)
+  vapply(unique(messages), function(msg) {
+    hit <- unique(ids[messages == msg])
+    shown <- if (is.null(labels)) hit else ifelse(is.na(labels[hit]), hit, labels[hit])
+    where <- if (length(hit) <= 3) {
+      paste(shown, collapse = "; ")
+    } else {
+      sprintf(i18n$t("%d groups, e.g. %s"), length(hit), paste(shown[1:3], collapse = "; "))
+    }
+    sprintf("%s (%s)", msg, where)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+#' Validation results as a table in the selected language
+#'
+#' @param results Validation results (`check`, `message`, `pass`, optionally
+#'   `.id`).
+#' @param i18n Translator object.
+#' @param templates Message templates with `%s` (see [translate_messages()]).
+#' @param labels Group labels by group id, to add a group column when the
+#'   results cover several groups.
 #' @return Data frame with translated check names, messages and results, and
 #'   translated column names.
 #' @noRd
-translated_validation_table <- function(results, i18n, templates) {
+translated_validation_table <- function(results, i18n, templates, labels = NULL) {
+  several <- ".id" %in% names(results) && length(unique(results$.id)) > 1
+  # With several groups, only the failed checks are listed, by group
+  if (several) {
+    results <- results[results$pass != "Pass", , drop = FALSE]
+  }
   tbl <- data.frame(
     translate_messages(results$check, i18n),
     ifelse(is.na(results$message), "", translate_messages(results$message, i18n, templates)),
@@ -403,6 +485,12 @@ translated_validation_table <- function(results, i18n, templates) {
     stringsAsFactors = FALSE
   )
   names(tbl) <- c(i18n$t("Check"), i18n$t("Message"), i18n$t("Result"))
+  if (several) {
+    ids <- as.character(results$.id)
+    group <- if (is.null(labels)) ids else ifelse(is.na(labels[ids]), ids, labels[ids])
+    tbl <- cbind(stats::setNames(data.frame(unname(group), stringsAsFactors = FALSE), i18n$t("Group")), tbl)
+  }
+  rownames(tbl) <- NULL
   tbl
 }
 
@@ -438,12 +526,24 @@ render_translated_validation <- function(output, session, i18n, shared, template
     if (all(results$pass == "Pass")) {
       return(displayValidationResults(results, i18n))
     }
-    failed <- results[results$pass != "Pass", , drop = FALSE]
-    messages <- htmltools::htmlEscape(translate_messages(failed$message, i18n, templates))
+    lines <- validation_failure_lines(results, i18n, templates, validation_group_labels(shared))
+    groups <- validation_groups(results)
+    if (!is.null(groups) && length(groups$passed) > 0) {
+      n_failed <- length(groups$failed)
+      n_total <- n_failed + length(groups$passed)
+      return(shiny::wellPanel(
+        class = "warning",
+        HTML(paste0(htmltools::htmlEscape(sprintf(
+          i18n$t("%d of %d groups cannot be estimated and will be skipped:"), n_failed, n_total
+        )), "<br>")),
+        HTML(paste("⚠️", htmltools::htmlEscape(lines), collapse = "<br>")),
+        HTML(paste0("<br>", htmltools::htmlEscape(i18n$t("The other groups can be estimated: click Continue."))))
+      ))
+    }
     shiny::wellPanel(
       class = "danger",
       HTML(paste0(i18n$t("Check Failures:"), "<br>")),
-      HTML(paste("❌", messages, collapse = "<br>"))
+      HTML(paste("❌", htmltools::htmlEscape(lines), collapse = "<br>"))
     )
   })
 
@@ -452,7 +552,7 @@ render_translated_validation <- function(output, session, i18n, shared, template
     results <- failures()
     if (is.null(results) || all(results$pass == "Pass")) return(NULL)
     DT::datatable(
-      translated_validation_table(results, i18n, templates),
+      translated_validation_table(results, i18n, templates, validation_group_labels(shared)),
       rownames = FALSE,
       options = list(
         pageLength = 5,

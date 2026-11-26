@@ -314,7 +314,11 @@ check_data_intercensal <- function(data) {
     data$.id <- "all"
   }
   split_data <- split(data, data$.id)
-  do.call(rbind, lapply(split_data, check_intercensal_group))
+  do.call(rbind, lapply(names(split_data), function(id) {
+    rows <- check_intercensal_group(split_data[[id]])
+    rows$.id <- id
+    rows
+  }))
 }
 
 #' Validate Intercensal Survival Data

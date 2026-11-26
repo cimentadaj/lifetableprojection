@@ -7,7 +7,18 @@
 #' @importFrom shiny reactive
 handle_file_upload <- function(input, i18n) {
   tryCatch(
-    readData(input, i18n),
+    {
+      df <- readData(input, i18n)
+      sheets <- attr(df, "sheets")
+      if (!is.null(sheets) && sheets > 1 && !is.null(shiny::getDefaultReactiveDomain())) {
+        template <- "Read the sheet '%s' (the file has %d sheets)"
+        text <- if (is.null(i18n)) template else i18n$t(template)
+        shiny::showNotification(sprintf(text, attr(df, "sheet"), sheets), type = "message", duration = 10)
+      }
+      attr(df, "sheet") <- NULL
+      attr(df, "sheets") <- NULL
+      df
+    },
     error = function(e) {
       if (inherits(e, "shiny.silent.error")) stop(e)
       template <- "Could not read the file: %s. Upload a CSV or Excel (.xlsx) file"
@@ -211,7 +222,7 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
         return(FALSE)
       }
       valid_groups <- tryCatch({
-        ODAPbackend:::check_groupid(cg)
+        groups_identify_rows(cg)
       }, error = function(e) {
         FALSE
       })
@@ -324,4 +335,50 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
     shiny.semantic::hide_modal(modal_id, session = session)
     shinyjs::runjs("$('.ui.dimmer.modals.transition').removeClass('visible active');")
   })
+}
+
+#' Age column of uploaded data
+#'
+#' `Age`, or else the first column named like an age group (`age`,
+#' `age_group`, `AgeGrp`, `AgeStart`, ignoring case, `_`, `.` and spaces), as
+#' the modules accept them.
+#'
+#' @param df Uploaded data.
+#' @return Column name, or `NULL` when there is none.
+#' @noRd
+upload_age_column <- function(df) {
+  age_column_name(names(df))
+}
+
+#' Age column among column names (see [upload_age_column()])
+#' @noRd
+age_column_name <- function(nms) {
+  if ("Age" %in% nms) {
+    return("Age")
+  }
+  key <- gsub("[_. ]", "", tolower(nms))
+  for (alias in c("age", "agegroup", "agegrp", "agestart")) {
+    hit <- which(key == alias)
+    if (length(hit) > 0) return(nms[hit[1]])
+  }
+  NULL
+}
+
+#' Do the grouping columns identify each row, together with the age?
+#'
+#' Each group must hold each age once (as `ODAPbackend:::check_groupid()`
+#' checks, which needs a column named exactly `Age`); the age column can have
+#' any of the names of [upload_age_column()].
+#'
+#' @param data Data with a `.id` column.
+#' @return `TRUE` or `FALSE`.
+#' @noRd
+groups_identify_rows <- function(data) {
+  stopifnot(".id" %in% names(data))
+  age_col <- upload_age_column(data)
+  if (is.null(age_col)) {
+    return(FALSE)
+  }
+  data <- as.data.frame(data)
+  anyDuplicated(data[, c(".id", age_col)]) == 0
 }

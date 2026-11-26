@@ -2236,11 +2236,6 @@
             "es": "Estimar la mortalidad infantil y en la niñez a partir del número de hijos nacidos vivos y de hijos fallecidos declarados por las mujeres de 15 a 49 años."
         },
         {
-            "en": "Age (lower bound of women's five-year age groups: 15, 20, 25, 30, 35, 40, 45)",
-            "fr": "Age (limite inférieure des groupes d'âges quinquennaux des femmes : 15, 20, 25, 30, 35, 40, 45)",
-            "es": "Age (límite inferior de los grupos quinquenales de edad de las mujeres: 15, 20, 25, 30, 35, 40, 45)"
-        },
-        {
             "en": "Optional columns:",
             "fr": "Colonnes facultatives :",
             "es": "Columnas opcionales:"
@@ -4394,6 +4389,51 @@
             "en": "Could not read the file: %s. Upload a CSV or Excel (.xlsx) file",
             "fr": "Impossible de lire le fichier : %s. Importez un fichier CSV ou Excel (.xlsx)",
             "es": "No se pudo leer el archivo: %s. Cargue un archivo CSV o Excel (.xlsx)"
+        },
+        {
+            "en": "Age (lower bound of women's five-year age groups: 15, 20, 25, 30, 35, 40, 45, or labels such as 15-19). Total rows and other ages are ignored.",
+            "fr": "Age (limite inférieure des groupes d'âges quinquennaux des femmes : 15, 20, 25, 30, 35, 40, 45, ou libellés comme 15-19). Les lignes de total et les autres âges sont ignorés.",
+            "es": "Age (límite inferior de los grupos quinquenales de edad de las mujeres: 15, 20, 25, 30, 35, 40, 45, o etiquetas como 15-19). Se ignoran las filas de total y las demás edades."
+        },
+        {
+            "en": "Sex of the children (female, male, or both / total), to take the model life table sex from your data. With several sexes in one file, group the data by Sex.",
+            "fr": "Sex : sexe des enfants (female, male, ou both / total), pour prendre le sexe de la table type de mortalité dans vos données. Avec plusieurs sexes dans un même fichier, regroupez les données par Sex.",
+            "es": "Sex: sexo de los hijos (female, male, o both / total), para tomar el sexo de la tabla modelo de mortalidad de sus datos. Con varios sexos en un mismo archivo, agrupe los datos por Sex."
+        },
+        {
+            "en": "Sex must be female, male or both (or total), with a single value in each group. With several sexes in one file, group the data by Sex.",
+            "fr": "Sex doit valoir female, male ou both (ou total), avec une seule valeur dans chaque groupe. Avec plusieurs sexes dans un même fichier, regroupez les données par Sex.",
+            "es": "Sex debe ser female, male o both (o total), con un único valor en cada grupo. Con varios sexos en un mismo archivo, agrupe los datos por Sex."
+        },
+        {
+            "en": "A Year column needs a Month column. Or give the date as a decimal year (for example 2014.67) in a Date column",
+            "fr": "Une colonne Year nécessite une colonne Month. Ou indiquez la date en année décimale (par exemple 2014.67) dans une colonne Date",
+            "es": "Una columna Year necesita una columna Month. O indique la fecha como año decimal (por ejemplo 2014.67) en una columna Date"
+        },
+        {
+            "en": "Children surviving cannot exceed children ever born. Check that both refer to the same women",
+            "fr": "Les enfants survivants ne peuvent pas dépasser les enfants nés vivants. Vérifiez que les deux se rapportent aux mêmes femmes",
+            "es": "Los hijos sobrevivientes no pueden superar a los hijos nacidos vivos. Compruebe que ambos se refieren a las mismas mujeres"
+        },
+        {
+            "en": "%d of %d groups cannot be estimated and will be skipped:",
+            "fr": "%d groupes sur %d ne peuvent pas être estimés et seront ignorés :",
+            "es": "%d de %d grupos no se pueden estimar y se omitirán:"
+        },
+        {
+            "en": "The other groups can be estimated: click Continue.",
+            "fr": "Les autres groupes peuvent être estimés : cliquez sur Continuer.",
+            "es": "Los demás grupos se pueden estimar: haga clic en Continuar."
+        },
+        {
+            "en": "%d groups, e.g. %s",
+            "fr": "%d groupes, par ex. %s",
+            "es": "%d grupos, p. ej. %s"
+        },
+        {
+            "en": "Read the sheet '%s' (the file has %d sheets)",
+            "fr": "Feuille lue : '%s' (le fichier compte %d feuilles)",
+            "es": "Hoja leída: '%s' (el archivo tiene %d hojas)"
         }
     ]
 }

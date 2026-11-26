@@ -46,3 +46,21 @@ test_that("an unreadable file gives NULL instead of an error", {
   tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
   expect_true("Could not read the file: %s. Upload a CSV or Excel (.xlsx) file" %in% tr$en)
 })
+
+test_that("a workbook is read from its first sheet with an age column", {
+  notes <- data.frame(`Inputs for child mortality` = c("source: UN Manual X", "Panama 1976"), check.names = FALSE)
+  table <- data.frame(Sex = "male", Age = seq(15, 45, 5), Women = 1:7)
+  xlsx <- write_test_xlsx(list(input = notes, ODAP = table, other = table), tempfile(fileext = ".xlsx"))
+  df <- read_uploaded_file(xlsx)
+  expect_named(df, c("Sex", "Age", "Women"))
+  expect_equal(attr(df, "sheet"), "ODAP")
+  expect_equal(attr(df, "sheets"), 3)
+  # Without an age column anywhere, the first sheet
+  only_notes <- write_test_xlsx(list(a = notes, b = data.frame(e0 = 60)), tempfile(fileext = ".xlsx"))
+  expect_equal(attr(read_uploaded_file(only_notes), "sheet"), "a")
+  # The data handed to the module carry no such attributes
+  input <- list(file1 = list(datapath = xlsx, name = "panama.xlsx"))
+  out <- handle_file_upload(input, usei18n_local())
+  expect_null(attr(out, "sheet"))
+  expect_equal(nrow(out), 7)
+})
