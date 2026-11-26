@@ -299,7 +299,7 @@ smoothing_module_server <- function(input, output, session) {
         }
         shiny::tagList(
           shiny::h1(i18n$t("Data upload and validation")),
-          shiny::p(i18n$t("Begin by uploading your CSV file. Not sure about your file? Here's an example of the data formatting, using Deaths/Exposures but it can be any other numeric column:"))
+          shiny::p(i18n$t("Begin by uploading your CSV or Excel file. Not sure about your file? Here's an example of the data formatting, using Deaths/Exposures but it can be any other numeric column:"))
         )
       })
 

@@ -472,7 +472,7 @@ lifetable_server <- function(input, output, session) {
         class = "feature-card",
         icon("upload"),
         h3(i18n$t("Upload Your Data")),
-        p(i18n$t("Import your mortality data in CSV format containing Age, Deaths, and Exposures"))
+        p(i18n$t("Import your mortality data in CSV or Excel format containing Age, Deaths, and Exposures"))
       ),
       # Diagnostics Feature
       div(
@@ -536,7 +536,7 @@ lifetable_server <- function(input, output, session) {
             menu = i18n$t("Upload Instructions"),
             content = div(
               h1(i18n$t("Data upload and validation")),
-              p(i18n$t("Begin by uploading your CSV file. Not sure about your file? Here's what we're looking for:")),
+              p(i18n$t("Begin by uploading your CSV or Excel file. Not sure about your file? Here's what we're looking for:")),
               p(i18n$t("You can include grouping columns (e.g., Sex, Year, Region) to perform analysis separately for each group.")),
               br(),
               div(

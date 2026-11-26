@@ -161,9 +161,9 @@
             "es": "Cargue Sus Datos"
         },
         {
-            "en": "Import your mortality data in CSV format containing Age, Deaths, and Exposures",
-            "fr": "Importez vos données de mortalité au format CSV contenant l'âge, les décès et les expositions",
-            "es": "Importe sus datos de mortalidad en formato CSV que contenga Edad, Muertes y Exposiciones"
+            "en": "Import your mortality data in CSV or Excel format containing Age, Deaths, and Exposures",
+            "fr": "Importez vos données de mortalité au format CSV ou Excel contenant l'âge, les décès et les expositions",
+            "es": "Importe sus datos de mortalidad en formato CSV o Excel que contenga Edad, Muertes y Exposiciones"
         },
         {
             "en": "Run Diagnostics",
@@ -206,9 +206,9 @@
             "es": "Carga y validación de datos"
         },
         {
-            "en": "Begin by uploading your CSV file. Not sure about your file? Here's what we're looking for:",
-            "fr": "Commencez par télécharger votre fichier CSV. Vous n'êtes pas sûr de votre fichier ? Voici ce que nous recherchons :",
-            "es": "Comience cargando su archivo CSV. ¿No está seguro de su archivo? Esto es lo que buscamos:"
+            "en": "Begin by uploading your CSV or Excel file. Not sure about your file? Here's what we're looking for:",
+            "fr": "Commencez par télécharger votre fichier CSV ou Excel. Vous n'êtes pas sûr de votre fichier ? Voici ce que nous recherchons :",
+            "es": "Comience cargando su archivo CSV o Excel. ¿No está seguro de su archivo? Esto es lo que buscamos:"
         },
         {
             "en": "Exposures refer to the person-years lived over the same period where Deaths were registered. If Deaths refer to a single year, then sometimes mid-year population can be used to approximate Exposures.",
@@ -1816,9 +1816,9 @@
             "es": "Los valores de año se tomarán de sus datos"
         },
         {
-            "en": "Begin by uploading your CSV file. Not sure about your file? Here's an example of the data formatting, using Deaths/Exposures but it can be any other numeric column:",
-            "fr": "Commencez par télécharger votre fichier CSV. Vous n'êtes pas sûr de votre fichier ? Voici un exemple de formatage des données, utilisant Décès/Expositions mais cela peut être n'importe quelle autre colonne numérique :",
-            "es": "Comience cargando su archivo CSV. ¿No está seguro de su archivo? Aquí hay un ejemplo del formato de datos, usando Muertes/Exposiciones pero puede ser cualquier otra columna numérica:"
+            "en": "Begin by uploading your CSV or Excel file. Not sure about your file? Here's an example of the data formatting, using Deaths/Exposures but it can be any other numeric column:",
+            "fr": "Commencez par télécharger votre fichier CSV ou Excel. Vous n'êtes pas sûr de votre fichier ? Voici un exemple de formatage des données, utilisant Décès/Expositions mais cela peut être n'importe quelle autre colonne numérique :",
+            "es": "Comience cargando su archivo CSV o Excel. ¿No está seguro de su archivo? Aquí hay un ejemplo del formato de datos, usando Muertes/Exposiciones pero puede ser cualquier otra columna numérica:"
         },
         {
             "en": "Required: Age column (single-year ages like 0, 1, 2, 3, ... or 5-year age groups, or abridged format)",
@@ -4389,6 +4389,11 @@
             "en": "← All families",
             "fr": "← Toutes les familles",
             "es": "← Todas las familias"
+        },
+        {
+            "en": "Could not read the file: %s. Upload a CSV or Excel (.xlsx) file",
+            "fr": "Impossible de lire le fichier : %s. Importez un fichier CSV ou Excel (.xlsx)",
+            "es": "No se pudo leer el archivo: %s. Cargue un archivo CSV o Excel (.xlsx)"
         }
     ]
 }

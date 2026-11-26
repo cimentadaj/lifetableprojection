@@ -399,7 +399,7 @@ intercensal_module_server <- function(input, output, session) {
         }
         shiny::tagList(
           shiny::h1(i18n$t("Data upload and validation")),
-          shiny::p(i18n$t("Begin by uploading your CSV file. Not sure about your file? Here's what we're looking for:"))
+          shiny::p(i18n$t("Begin by uploading your CSV or Excel file. Not sure about your file? Here's what we're looking for:"))
         )
       })
 

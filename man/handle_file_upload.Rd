@@ -12,7 +12,8 @@ handle_file_upload(input, i18n)
 \item{i18n}{Translator object for internationalization}
 }
 \value{
-Reactive expression containing the uploaded data
+The uploaded data, or `NULL` (with an error notification) when
+  the file cannot be read
 }
 \description{
 Handle File Upload

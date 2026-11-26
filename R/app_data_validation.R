@@ -4,17 +4,45 @@
 
 #' Read Data from Uploaded File
 #'
-#' Reads and returns data from the uploaded CSV file in Shiny.
+#' Reads and returns data from the uploaded CSV or Excel file in Shiny.
 #'
 #' @param input Shiny input object containing the file input.
 #' @param i18n Translator object for internationalization
-#' @return Data frame read from the uploaded CSV file.
+#' @return Data frame read from the uploaded CSV or Excel file.
 #' @importFrom shiny req
-#' @importFrom utils read.csv
 #' @export
-readData <- function(input, i18n) {
+readData <- function(input, i18n = NULL) {
   req(input$file1)
-  read.csv(input$file1$datapath)
+  read_uploaded_file(input$file1$datapath, input$file1$name)
+}
+
+#' Read an uploaded CSV or Excel file
+#'
+#' Excel files (`.xlsx`, `.xls`) are read from their first sheet. CSV files
+#' may use commas, or semicolons with decimal commas as French and Spanish
+#' versions of Excel save them. Column names are made syntactic as
+#' `read.csv()` does, so the same table gives the same columns in either
+#' format, and Excel date cells become `YYYY-MM-DD` text.
+#'
+#' @param path Path of the file on disk.
+#' @param name Original file name, whose extension sets the format (Shiny
+#'   stores uploads under a temporary name).
+#' @return Data frame.
+#' @noRd
+read_uploaded_file <- function(path, name = basename(path)) {
+  ext <- tolower(tools::file_ext(name))
+  if (ext %in% c("xlsx", "xls")) {
+    df <- as.data.frame(readxl::read_excel(path, sheet = 1, .name_repair = "minimal"))
+    is_date <- vapply(df, function(x) inherits(x, c("POSIXt", "Date")), logical(1))
+    df[is_date] <- lapply(df[is_date], function(x) format(as.Date(x), "%Y-%m-%d"))
+    names(df) <- make.names(names(df), unique = TRUE)
+    return(df)
+  }
+  first <- readLines(path, n = 1, warn = FALSE, encoding = "UTF-8")
+  semicolons <- length(first) == 1 &&
+    lengths(regmatches(first, gregexpr(";", first, fixed = TRUE))) >
+      lengths(regmatches(first, gregexpr(",", first, fixed = TRUE)))
+  if (semicolons) utils::read.csv2(path) else utils::read.csv(path)
 }
 
 #' Validate Uploaded Data

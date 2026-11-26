@@ -2,10 +2,22 @@
 #'
 #' @param input Shiny input object
 #' @param i18n Translator object for internationalization
-#' @return Reactive expression containing the uploaded data
+#' @return The uploaded data, or `NULL` (with an error notification) when
+#'   the file cannot be read
 #' @importFrom shiny reactive
 handle_file_upload <- function(input, i18n) {
-  readData(input)
+  tryCatch(
+    readData(input, i18n),
+    error = function(e) {
+      if (inherits(e, "shiny.silent.error")) stop(e)
+      template <- "Could not read the file: %s. Upload a CSV or Excel (.xlsx) file"
+      text <- if (is.null(i18n)) template else i18n$t(template)
+      if (!is.null(shiny::getDefaultReactiveDomain())) {
+        shiny::showNotification(sprintf(text, conditionMessage(e)), type = "error", duration = 10)
+      }
+      NULL
+    }
+  )
 }
 
 #' Handle Sample Data

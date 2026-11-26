@@ -4,7 +4,7 @@
 \alias{readData}
 \title{Data Input and Validation Module}
 \usage{
-readData(input, i18n)
+readData(input, i18n = NULL)
 }
 \arguments{
 \item{input}{Shiny input object containing the file input.}
@@ -12,12 +12,12 @@ readData(input, i18n)
 \item{i18n}{Translator object for internationalization}
 }
 \value{
-Data frame read from the uploaded CSV file.
+Data frame read from the uploaded CSV or Excel file.
 }
 \description{
 This module contains functions for reading, validating, and rendering data.
 Read Data from Uploaded File
 }
 \details{
-Reads and returns data from the uploaded CSV file in Shiny.
+Reads and returns data from the uploaded CSV or Excel file in Shiny.
 }
