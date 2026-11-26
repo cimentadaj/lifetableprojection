@@ -4509,6 +4509,11 @@
             "en": "Search:",
             "fr": "Rechercher :",
             "es": "Buscar:"
+        },
+        {
+            "en": "%d tables, e.g. %s",
+            "fr": "%d tables, par ex. %s",
+            "es": "%d tablas, p. ej. %s"
         }
     ]
 }

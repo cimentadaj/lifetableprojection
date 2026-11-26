@@ -378,3 +378,13 @@ test_that("Uganda districts: the e0, 5q0 and 45q15 files build MATCH and COMBIN 
   expect_lt(max(abs(resc$summary$q5 - combin$requests$q5[built])), 0.005)
   expect_lt(max(abs(resc$summary$q45_15 - combin$requests$adult[built])), 0.005)
 })
+
+test_that("many tables that could not be built are listed once per reason", {
+  en <- usei18n_local()
+  few <- data.frame(Name = c("A", "B"), message = "Sex must be Female or Male")
+  expect_equal(mlt_failed_lines(few, en), c("A: Sex must be Female or Male", "B: Sex must be Female or Male"))
+  many <- data.frame(Name = paste("Area", 1:40), message = rep(c("Sex must be Female or Male", "A value of e0 is required"), c(38, 2)))
+  lines <- mlt_failed_lines(many, en)
+  expect_equal(lines, c("Sex must be Female or Male (38 tables, e.g. Area 1; Area 2; Area 3)",
+                        "A value of e0 is required (Area 39; Area 40)"))
+})

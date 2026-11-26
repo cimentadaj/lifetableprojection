@@ -255,6 +255,33 @@ mlt_requests_from_table <- function(df, method, sex_labels = MLT_SEX_LABELS) {
 }
 
 
+#' Lines listing the life tables that could not be built
+#'
+#' One line per table when there are few; otherwise one line per message,
+#' with the number of tables and the first three (an uploaded file can have
+#' hundreds of rows for both sexes, which cannot be built).
+#'
+#' @param failed Data frame with `Name` and `message` (`run_mlt()$failed`).
+#' @param i18n Translator object.
+#' @return Character vector.
+#' @noRd
+mlt_failed_lines <- function(failed, i18n) {
+  messages <- translate_messages(failed$message, i18n, MLT_MESSAGE_TEMPLATES)
+  if (nrow(failed) <= 10) {
+    return(paste0(failed$Name, ": ", messages))
+  }
+  vapply(unique(messages), function(msg) {
+    names_hit <- failed$Name[messages == msg]
+    where <- if (length(names_hit) <= 3) {
+      paste(names_hit, collapse = "; ")
+    } else {
+      sprintf(i18n$t("%d tables, e.g. %s"), length(names_hit), paste(names_hit[1:3], collapse = "; "))
+    }
+    sprintf("%s (%s)", msg, where)
+  }, character(1), USE.NAMES = FALSE)
+}
+
+
 #' Analysis info text written into model life table downloads
 #' @noRd
 mlt_info_text <- function(params, n_tables) {
@@ -818,9 +845,7 @@ mlt_module_server <- function(input, output, session) {
         shiny::div(
           class = "ui warning message mlt-diagnostics",
           shiny::div(class = "header", i18n$t("Some life tables could not be built")),
-          shiny::tags$ul(lapply(seq_len(nrow(failed)), function(i) {
-            shiny::tags$li(paste0(failed$Name[i], ": ", translate_messages(failed$message[i], i18n, MLT_MESSAGE_TEMPLATES)))
-          }))
+          shiny::tags$ul(lapply(mlt_failed_lines(failed, i18n), shiny::tags$li))
         )
       })
 
