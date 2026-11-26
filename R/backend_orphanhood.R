@@ -192,41 +192,152 @@ orphanhood_e0_from_q5 <- function(family, maternal, q5) {
 
 #' Standardise orphanhood input columns
 #'
-#' Matches column names case-insensitively (ignoring `_`, `.` and spaces), so
-#' `not_orphaned`, `NotOrphaned` and `NOTORPHANED` are all accepted. When the
-#' data hold `NotOrphaned2` and `NotOrphaned` (but no `NotOrphaned1`),
-#' `NotOrphaned` is taken as the first observation.
+#' Matches column names ignoring case, `_`, `.` and spaces. Besides the
+#' standard names (`Age`, `NotOrphaned`, `NotOrphaned1`, `NotOrphaned2`,
+#' `Date`, `Date1`, `Date2`, `MAC`, `MAC1`, `MAC2`, `HIVPrev`), a file may
+#' hold both parents of one census or survey:
+#'
+#' * proportions with the mother and the father alive, `NotOrphanedMother`
+#'   and `NotOrphanedFather` (or `prop_mother_alive`, `prop_father_alive`),
+#'   or the counts they come from (`mother_alive` and `mother_not_alive`,
+#'   `father_alive` and `father_not_alive`);
+#' * the mean ages of mothers and of fathers at childbearing, `MACMother` and
+#'   `MACFather`;
+#' * with two censuses or surveys, `NotOrphanedMother1` and
+#'   `NotOrphanedMother2`, `NotOrphanedFather1` and `NotOrphanedFather2`.
+#'
+#' With `maternal` given, the proportions (and the mean age at childbearing)
+#' of that parent become `NotOrphaned` (and `MAC`), and the age groups without
+#' them are dropped (paternal estimates usually stop at younger ages). Ages
+#' given as labels (`5-9`, `<5`, `95+`) become their lower bound, `AgeStart`
+#' or `age_group` columns are read as `Age`, `CensusDate` as `Date`, and
+#' `Total` rows are dropped, as are respondents aged 50 and over with one
+#' census or survey (the method does not use them).
 #'
 #' @param data Data frame of orphanhood data.
+#' @param maternal `TRUE` or `FALSE` to take the proportions of the mother or
+#'   of the father from a file with both, or `NULL` to leave them as they are.
 #' @return Data frame with standard column names, keeping all other columns.
 #' @noRd
-prepare_orphanhood_input <- function(data) {
+prepare_orphanhood_input <- function(data, maternal = NULL) {
   data <- as.data.frame(data)
   key <- gsub("[_. ]", "", tolower(names(data)))
-  standard <- c(
-    "Age", "NotOrphaned", "NotOrphaned1", "NotOrphaned2",
-    "Date", "Date1", "Date2", "MAC", "MAC1", "MAC2", "HIVPrev"
+  # Aliases in order of preference: AgeStart (numbers) before age_group
+  aliases <- list(
+    Age = c("age", "agestart", "agegroup", "agegrp"),
+    NotOrphaned = "notorphaned",
+    NotOrphaned1 = "notorphaned1",
+    NotOrphaned2 = "notorphaned2",
+    NotOrphanedMother = c("notorphanedmother", "propmotheralive", "proportionmotheralive"),
+    NotOrphanedFather = c("notorphanedfather", "propfatheralive", "proportionfatheralive"),
+    NotOrphanedMother1 = "notorphanedmother1",
+    NotOrphanedMother2 = "notorphanedmother2",
+    NotOrphanedFather1 = "notorphanedfather1",
+    NotOrphanedFather2 = "notorphanedfather2",
+    MotherAlive = "motheralive",
+    MotherNotAlive = c("mothernotalive", "motherdead"),
+    FatherAlive = "fatheralive",
+    FatherNotAlive = c("fathernotalive", "fatherdead"),
+    Date = c("date", "censusdate", "surveydate"),
+    Date1 = "date1",
+    Date2 = "date2",
+    MAC = "mac",
+    MAC1 = "mac1",
+    MAC2 = "mac2",
+    MACMother = c("macmother", "macmaternal"),
+    MACFather = c("macfather", "macpaternal"),
+    HIVPrev = "hivprev"
   )
-  for (std in standard) {
-    hit <- which(key == tolower(std))
-    if (length(hit) > 0 && !std %in% names(data)) {
-      names(data)[hit[1]] <- std
+  for (std in names(aliases)) {
+    if (std %in% names(data)) next
+    for (alias in aliases[[std]]) {
+      hit <- which(key == alias)
+      if (length(hit) > 0) {
+        names(data)[hit[1]] <- std
+        break
+      }
     }
   }
   if ("NotOrphaned2" %in% names(data) && !"NotOrphaned1" %in% names(data) &&
       "NotOrphaned" %in% names(data)) {
     names(data)[names(data) == "NotOrphaned"] <- "NotOrphaned1"
   }
+
+  # Counts of respondents whose parent is alive and not alive
+  for (parent in c("Mother", "Father")) {
+    prop_col <- paste0("NotOrphaned", parent)
+    alive <- paste0(parent, "Alive")
+    not_alive <- paste0(parent, "NotAlive")
+    if (!prop_col %in% names(data) && all(c(alive, not_alive) %in% names(data))) {
+      a <- orphanhood_num(data[[alive]])
+      n <- orphanhood_num(data[[not_alive]])
+      data[[prop_col]] <- ifelse(a + n > 0, a / (a + n), NA_real_)
+    }
+  }
+
+  if ("Age" %in% names(data) && !is.numeric(data$Age)) {
+    data <- data[!is_total_age_label(data$Age), , drop = FALSE]
+    start <- age_label_start(data$Age)
+    # Labels that are not ages stay as they are, for validation to report
+    if (!anyNA(start[!is.na(data$Age)])) data$Age <- start
+  }
+
+  # The one-census method has coefficients for respondents aged 5-9 to 45-49
+  # only: older age groups, where few parents survive and proportions often
+  # reach zero, are not used
+  if (orphanhood_observations(data) == 1 && "Age" %in% names(data)) {
+    age <- orphanhood_num(data$Age)
+    # Ages that are all 50 or over are wrong, not unused: validation says so
+    if (any(!is.na(age) & age < 50)) {
+      data <- data[is.na(age) | age < 50, , drop = FALSE]
+    }
+  }
+
+  # One parent of a file with both
+  if (!is.null(maternal) && length(orphanhood_parent_columns(data)) > 0) {
+    parent <- if (isTRUE(maternal)) "Mother" else "Father"
+    one <- paste0("NotOrphaned", parent)
+    two <- paste0("NotOrphaned", parent, 1:2)
+    if (all(two %in% names(data))) {
+      data$NotOrphaned1 <- data[[two[1]]]
+      data$NotOrphaned2 <- data[[two[2]]]
+      keep <- !is.na(orphanhood_num(data$NotOrphaned1)) | !is.na(orphanhood_num(data$NotOrphaned2))
+      data <- data[keep, , drop = FALSE]
+    } else if (one %in% names(data)) {
+      data$NotOrphaned <- data[[one]]
+      data <- data[!is.na(orphanhood_num(data$NotOrphaned)), , drop = FALSE]
+    }
+    mac_col <- paste0("MAC", parent)
+    if (!"MAC" %in% names(data) && mac_col %in% names(data)) data$MAC <- data[[mac_col]]
+  }
+  rownames(data) <- NULL
   data
+}
+
+#' Parents whose proportions not orphaned the data hold
+#'
+#' @param data Data passed through `prepare_orphanhood_input()`.
+#' @return `c("maternal", "paternal")` when the data hold a generic
+#'   `NotOrphaned` (or two observations) or both parents, otherwise the one
+#'   parent they hold.
+#' @noRd
+orphanhood_parents_available <- function(data) {
+  parents <- orphanhood_parent_columns(data)
+  if (length(parents) != 1) {
+    return(c("maternal", "paternal"))
+  }
+  if (parents == "Mother") "maternal" else "paternal"
 }
 
 #' Number of observations (censuses or surveys) in orphanhood data
 #'
 #' @param data Data frame already passed through `prepare_orphanhood_input()`.
-#' @return `2` when the data hold a `NotOrphaned2` column, `1` otherwise.
+#' @return `2` when the data hold a `NotOrphaned2` column (or one per
+#'   parent), `1` otherwise.
 #' @noRd
 orphanhood_observations <- function(data) {
-  if ("NotOrphaned2" %in% names(data)) 2L else 1L
+  two <- c("NotOrphaned2", "NotOrphanedMother2", "NotOrphanedFather2")
+  if (any(two %in% names(data))) 2L else 1L
 }
 
 #' Build one validation row in the app's standard format
@@ -378,17 +489,54 @@ check_orphanhood_group <- function(df) {
 #' @return Data frame with columns `check`, `message` and `pass`.
 #' @noRd
 check_data_orphanhood <- function(data) {
-  data <- prepare_orphanhood_input(data)
-  if (!".id" %in% names(data)) {
-    data$.id <- "all"
+  base <- prepare_orphanhood_input(data)
+  # A file with both parents is checked for each of them
+  parents <- orphanhood_parent_columns(base)
+  versions <- if (length(parents) == 0) {
+    list(base)
+  } else {
+    lapply(parents, function(parent) prepare_orphanhood_input(data, maternal = parent == "Mother"))
   }
-  split_data <- split(data, data$.id)
-  do.call(rbind, lapply(names(split_data), function(id) {
-    rows <- check_orphanhood_group(split_data[[id]])
-    rows$.id <- id
-    rows
+  do.call(rbind, lapply(versions, function(df) {
+    if (!".id" %in% names(df)) {
+      df$.id <- "all"
+    }
+    split_data <- split(df, df$.id)
+    do.call(rbind, lapply(names(split_data), function(id) {
+      rows <- check_orphanhood_group(split_data[[id]])
+      rows$.id <- id
+      rows
+    }))
   }))
 }
+
+#' Parents with their own proportions not orphaned in the data
+#'
+#' @param data Data passed through `prepare_orphanhood_input()`.
+#' @return `"Mother"` and/or `"Father"`, or `character(0)` when the data use
+#'   `NotOrphaned` (or `NotOrphaned1` and `NotOrphaned2`).
+#' @noRd
+orphanhood_parent_columns <- function(data) {
+  has <- names(data)
+  if (any(c("NotOrphaned", "NotOrphaned1", "NotOrphaned2") %in% has)) {
+    return(character(0))
+  }
+  held <- vapply(c("Mother", "Father"), function(parent) {
+    paste0("NotOrphaned", parent) %in% has || all(paste0("NotOrphaned", parent, 1:2) %in% has)
+  }, logical(1))
+  c("Mother", "Father")[held]
+}
+
+#' Message for a group without proportions for the chosen parent
+#' @noRd
+ORPHANHOOD_NO_PARENT_MESSAGE <- "This group has no proportions not orphaned for the chosen parent"
+
+#' Messages when the data hold the other parent only
+#' @noRd
+ORPHANHOOD_PARENT_MESSAGES <- c(
+  maternal = "Your data give the proportions with the father alive only: choose the father as the parent",
+  paternal = "Your data give the proportions with the mother alive only: choose the mother as the parent"
+)
 
 #' Validate Orphanhood Data
 #'
@@ -804,7 +952,13 @@ run_orphanhood <- function(data,
     std <- std[order(std$age), , drop = FALSE]
   }
 
-  data <- prepare_orphanhood_input(data)
+  parents <- orphanhood_parent_columns(prepare_orphanhood_input(data))
+  wanted <- if (maternal) "Mother" else "Father"
+  if (length(parents) > 0 && !wanted %in% parents) {
+    stop(ORPHANHOOD_PARENT_MESSAGES[[if (maternal) "maternal" else "paternal"]])
+  }
+  ids_before <- if (".id" %in% names(data)) unique(as.character(data$.id)) else character(0)
+  data <- prepare_orphanhood_input(data, maternal = maternal)
   obs <- orphanhood_observations(data)
   if (!is.null(spectrum) && obs == 2) {
     problems <- check_orphanhood_spectrum(spectrum, two = TRUE)
@@ -842,6 +996,14 @@ run_orphanhood <- function(data,
     spectrum = spectrum,
     check = check_orphanhood_group
   )
+  # Groups without any proportion for the chosen parent were dropped
+  group_errors <- by_group[["group_errors"]]
+  lost <- setdiff(ids_before, unique(as.character(data$.id)))
+  if (length(lost) > 0) {
+    group_errors <- rbind(group_errors, data.frame(
+      .id = lost, message = ORPHANHOOD_NO_PARENT_MESSAGE, stringsAsFactors = FALSE
+    ))
+  }
 
   hiv <- obs == 1 && "HIVPrev" %in% names(data)
   list(
@@ -849,7 +1011,7 @@ run_orphanhood <- function(data,
     lx = by_group[["lx"]],
     standard = std,
     hiv_adjustment = by_group[["hiv_adjustment"]],
-    group_errors = by_group[["group_errors"]],
+    group_errors = group_errors,
     params = list(
       observations = obs,
       maternal = maternal,

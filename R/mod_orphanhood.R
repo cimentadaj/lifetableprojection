@@ -318,7 +318,9 @@ orphanhood_control_values <- function(input, data, hiv_series = NULL) {
   prepared <- if (is.null(data)) data.frame() else prepare_orphanhood_input(data)
   has <- names(prepared)
   obs <- orphanhood_observations(prepared)
-  mac_from_data <- "MAC" %in% has || (obs == 2 && all(c("MAC1", "MAC2") %in% has))
+  parent_mac <- if (identical(input$parent, "paternal")) "MACFather" else "MACMother"
+  mac_from_data <- "MAC" %in% has || (obs == 2 && all(c("MAC1", "MAC2") %in% has)) ||
+    (obs == 1 && parent_mac %in% has)
   hiv <- obs == 1 && "HIVPrev" %in% has
   spectrum <- identical(input$standard_type, "spectrum")
   model <- !identical(input$standard_type, "custom") && !spectrum
@@ -400,10 +402,11 @@ orphanhood_module_server <- function(input, output, session) {
       data_info <- shiny::reactive({
         df <- shared$data()
         if (is.null(df)) {
-          return(list(obs = 1L, has = character(0)))
+          return(list(obs = 1L, has = character(0), parents = c("maternal", "paternal")))
         }
         df <- prepare_orphanhood_input(df)
-        list(obs = orphanhood_observations(df), has = names(df))
+        list(obs = orphanhood_observations(df), has = names(df),
+             parents = orphanhood_parents_available(df))
       })
       data_has <- function(cols) all(cols %in% data_info()$has)
 
@@ -435,7 +438,8 @@ orphanhood_module_server <- function(input, output, session) {
           shiny::p(shiny::strong(i18n$t("Required columns (one census or survey):"))),
           shiny::tags$ul(
             shiny::tags$li(i18n$t("Age (lower bound of the respondents' five-year age groups, e.g. 5, 10, ..., 45)")),
-            shiny::tags$li(i18n$t("NotOrphaned (proportion of respondents whose mother, or father, is alive, between 0 and 1)"))
+            shiny::tags$li(i18n$t("NotOrphaned (proportion of respondents whose mother, or father, is alive, between 0 and 1)")),
+            shiny::tags$li(i18n$t("Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored."))
           ),
           shiny::p(shiny::strong(i18n$t("Two censuses or surveys:"))),
           shiny::tags$ul(
@@ -445,12 +449,13 @@ orphanhood_module_server <- function(input, output, session) {
           shiny::tags$ul(
             shiny::tags$li(i18n$t("Date, or Date1 and Date2 (dates of the observations as decimal years, e.g. 1997.8). If absent, set them in the analysis step.")),
             shiny::tags$li(i18n$t("MAC (mean age of mothers, or fathers, at the birth of their children): one value, or one per age group. If absent, set it in the analysis step.")),
+            shiny::tags$li(i18n$t("MACMother and MACFather: the mean ages of mothers and of fathers at childbearing, for a file with both parents (fathers are usually several years older).")),
             shiny::tags$li(i18n$t("HIVPrev (one census or survey only): HIV prevalence at the time of the respondents' birth, by age group, among pregnant women (maternal) or men (paternal). Turns on the HIV/AIDS adjustment."))
           ),
           shiny::p(i18n$t("For the Masquelier-Timaeus method (two observations with HIV), the HIV prevalence, ART and PMTCT series by calendar year are entered in the analysis step.")),
           shiny::p(shiny::tags$em(i18n$t("Additional grouping columns are supported for batch analysis."))),
           shiny::strong(shiny::h3(i18n$t("Ready? Click 'Browse...' to select your file or start with our sample data."))),
-          shiny::p(i18n$t("Sample data: Iraq 1997 survey, Panama 1977 and 1980 censuses, Kenya 1999 census with HIV prevalence (IUSSP Tools for Demographic Estimation), and South Africa 2007 and 2016 surveys with HIV series (Masquelier and Timaeus)."))
+          shiny::p(i18n$t("Sample data: Iraq 1997 survey, mothers and fathers (IUSSP Tools for Demographic Estimation); Panama 1977 and 1980, mothers (MortIndEst example); Kenya 1999 census with HIV prevalence, mothers (IUSSP); and South Africa 2007 and 2016 surveys with HIV series, mothers (Masquelier and Timaeus)."))
         )
       })
 
@@ -508,7 +513,7 @@ orphanhood_module_server <- function(input, output, session) {
           c("one", "two", "hiv", "sa"),
           c(
             i18n$t("One survey: Iraq 1997"),
-            i18n$t("Two censuses: Panama 1977-1980"),
+            i18n$t("Two observations: Panama 1977-1980"),
             i18n$t("One census with HIV: Kenya 1999"),
             i18n$t("Two surveys with HIV: South Africa 2007-2016")
           )
@@ -564,15 +569,19 @@ orphanhood_module_server <- function(input, output, session) {
         language_dep()
         two <- data_info()$obs == 2
         shiny::tagList(
-          shiny.semantic::selectInput(
-            ns("parent"),
-            i18n$t("Parent"),
-            choices = stats::setNames(
-              c("maternal", "paternal"),
-              c(i18n$t("Mother (maternal orphanhood)"), i18n$t("Father (paternal orphanhood)"))
-            ),
-            selected = shiny::isolate(input$parent) %||% "maternal"
-          ),
+          {
+            # Only the parents the data hold proportions for
+            parents <- data_info()$parents
+            parent_labels <- c(maternal = i18n$t("Mother (maternal orphanhood)"),
+                               paternal = i18n$t("Father (paternal orphanhood)"))
+            current <- shiny::isolate(input$parent)
+            shiny.semantic::selectInput(
+              ns("parent"),
+              i18n$t("Parent"),
+              choices = stats::setNames(parents, unname(parent_labels[parents])),
+              selected = if (!is.null(current) && current %in% parents) current else parents[1]
+            )
+          },
           if (two) {
             shiny::div(
               shiny::div(
@@ -797,7 +806,9 @@ orphanhood_module_server <- function(input, output, session) {
       # Mean age at childbearing: the default depends on the parent
       output$orphanhood_mac_ui <- shiny::renderUI({
         language_dep()
-        from_data <- data_has("MAC") || (data_info()$obs == 2 && data_has(c("MAC1", "MAC2")))
+        parent_mac <- if (identical(input$parent, "paternal")) "MACFather" else "MACMother"
+        from_data <- data_has("MAC") || (data_info()$obs == 2 && data_has(c("MAC1", "MAC2"))) ||
+          (data_info()$obs == 1 && data_has(parent_mac))
         if (from_data) {
           return(shiny::p(class = "orphanhood-data-note", i18n$t("Mean age at childbearing will be taken from your data")))
         }
@@ -1439,7 +1450,8 @@ orphanhood_module_server <- function(input, output, session) {
         input_df <- shiny::isolate(shared$data())
         input_group <- NULL
         if (!is.null(input_df)) {
-          input_df <- prepare_orphanhood_input(input_df)
+          # The proportions of the parent of this run
+          input_df <- prepare_orphanhood_input(input_df, maternal = isTRUE(result$params$maternal))
           if (".id" %in% names(input_df)) {
             input_df <- input_df[input_df$.id == shared$active_group_id(), , drop = FALSE]
           }

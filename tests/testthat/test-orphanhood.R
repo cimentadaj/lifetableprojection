@@ -603,7 +603,12 @@ test_that("Masquelier-Timaeus reproduces the workbook p25 for South Africa", {
 test_that("Masquelier-Timaeus checks the parent and the HIV series", {
   sa <- read_extdata("orphanhood_sample_sa.csv")
   series <- read_extdata("orphanhood_sample_sa_hiv_series.csv")
+  # The sample holds mothers only, so the father is refused before the method
   expect_error(run_orphanhood(sa, maternal = FALSE, method = "masquelier_timaeus", hiv_series = series),
+               "mother alive only")
+  generic <- sa
+  names(generic) <- sub("NotOrphanedMother", "NotOrphaned", names(generic))
+  expect_error(run_orphanhood(generic, maternal = FALSE, method = "masquelier_timaeus", hiv_series = series),
                "maternal orphanhood only")
   expect_error(run_orphanhood(sa, method = "masquelier_timaeus", hiv_series = orphanhood_blank_hiv_series()),
                "Enter at least one year with a value for HIVPrev")
@@ -646,7 +651,7 @@ test_that("Masquelier-Timaeus runs per group and keeps the HIV adjustment by gro
   sa <- read_extdata("orphanhood_sample_sa.csv")
   series <- read_extdata("orphanhood_sample_sa_hiv_series.csv")
   two <- rbind(transform(sa, .id = 1L, .id_label = "A"),
-               transform(sa, NotOrphaned2 = NotOrphaned2 - 0.01, .id = 2L, .id_label = "B"))
+               transform(sa, NotOrphanedMother2 = NotOrphanedMother2 - 0.01, .id = 2L, .id_label = "B"))
   res <- run_orphanhood(two, method = "masquelier_timaeus", hiv_series = series, hiv_period = "average")
   expect_equal(nrow(res$group_errors), 0)
   expect_equal(sort(unique(res$hiv_adjustment$.id)), c(1L, 2L))
@@ -838,4 +843,104 @@ test_that("Spectrum settings, change detection, notes and info text", {
   expect_null(v1$family)
   expect_null(v1$std_q5)
   expect_equal(orphanhood_control_values(input, panama)$spectrum_prev, 0.05)
+})
+
+# IUSSP "AM_Orphanhood_OneCensus_Basic - Iraq_v2.xlsx": maternal and paternal
+# orphanhood of male respondents, Iraq 1997, with the template's own
+# standard (UN General, e0 = 60) and its 30q30 and time locations
+iraq_both <- utils::read.csv(test_path("fixtures", "iussp_iraq_1997_orphanhood.csv"))
+iraq_standard <- utils::read.csv(test_path("fixtures", "iussp_iraq_standard.csv"))
+iraq_q30_30 <- function(res) {
+  vapply(res$estimates$Age, function(a) {
+    lx <- res$lx[res$lx$Age == a, ]
+    1 - lx$lx[lx$age_mlt == 60] / lx$lx[lx$age_mlt == 30]
+  }, numeric(1))
+}
+
+test_that("Iraq 1997 reproduces the IUSSP template for mothers and for fathers", {
+  input <- iraq_both[, c("Age", "NotOrphanedMother", "NotOrphanedFather")]
+  input$MACMother <- 28.2807464
+  input$MACFather <- 33.5064507
+  for (maternal in c(TRUE, FALSE)) {
+    res <- run_orphanhood(input, maternal = maternal, standard = iraq_standard, date_obs = 1997.789)
+    expect_equal(nrow(res$group_errors), 0)
+    parent <- if (maternal) "mother" else "father"
+    ref <- iraq_both[!is.na(iraq_both[[paste0("q30_30_", parent)]]), ]
+    m <- match(ref$Age, res$estimates$Age)
+    expect_false(anyNA(m))
+    # The parent's own proportions and mean age at childbearing are used
+    expect_lt(max(abs(iraq_q30_30(res)[m] - ref[[paste0("q30_30_", parent)]])), 2e-4, label = parent)
+    dated <- !is.na(ref[[paste0("date_", parent)]])
+    expect_lt(max(abs(res$estimates$ref_date[m][dated] - ref[[paste0("date_", parent)]][dated])), 1e-3, label = parent)
+  }
+  # Fathers have no 45-49 value: that age group is dropped for them only
+  father <- run_orphanhood(input, maternal = FALSE, standard = iraq_standard, date_obs = 1997.789)
+  expect_false(45 %in% father$estimates$Age)
+  expect_true(45 %in% run_orphanhood(input, standard = iraq_standard, date_obs = 1997.789)$estimates$Age)
+})
+
+test_that("the Iraq sample holds both parents and gives each its own estimates", {
+  sample <- read_extdata("orphanhood_sample.csv")
+  expect_equal(orphanhood_parents_available(prepare_orphanhood_input(sample)), c("maternal", "paternal"))
+  mother <- run_orphanhood(sample, maternal = TRUE, standard = iraq_standard)
+  father <- run_orphanhood(sample, maternal = FALSE, standard = iraq_standard)
+  expect_equal(nrow(mother$group_errors) + nrow(father$group_errors), 0)
+  expect_lt(max(abs(iraq_q30_30(father) - iraq_both$q30_30_father[match(father$estimates$Age, iraq_both$Age)]), na.rm = TRUE), 0.003)
+  expect_lt(max(abs(iraq_q30_30(mother) - iraq_both$q30_30_mother[match(mother$estimates$Age, iraq_both$Age)])), 0.002)
+  # Mean age at childbearing of each parent, from the data
+  input <- list(parent = "paternal", mac = 27)
+  expect_null(orphanhood_control_values(input, sample)$mac)
+  # Samples of mothers only offer only the mother
+  for (file in c("orphanhood_sample_hiv.csv", "orphanhood_sample_two.csv", "orphanhood_sample_sa.csv")) {
+    expect_equal(orphanhood_parents_available(prepare_orphanhood_input(read_extdata(file))), "maternal", label = file)
+  }
+  expect_error(run_orphanhood(read_extdata("orphanhood_sample_hiv.csv"), maternal = FALSE), "mother alive only")
+})
+
+test_that("census tabulations upload as they are: counts, labels, Total rows, older ages", {
+  tab <- data.frame(
+    district = "A", CensusDate = 1997.79,
+    age_group = c("<5", paste0(seq(5, 85, 5), "-", seq(9, 89, 5)), "90+", "Total"),
+    stringsAsFactors = FALSE
+  )
+  n <- nrow(tab)
+  p_mother <- c(0.998, iraq_both$NotOrphanedMother, seq(0.4, 0.01, length.out = n - 11), 0.9)
+  p_father <- c(0.99, iraq_both$NotOrphanedFather[1:8], 0.2, seq(0.15, 0, length.out = n - 11), 0.8)
+  tab$mother_alive <- round(p_mother * 1e5)
+  tab$mother_not_alive <- 1e5 - tab$mother_alive
+  tab$prop_father_alive <- p_father
+  prepared <- prepare_orphanhood_input(tab, maternal = TRUE)
+  # 0-4 to 45-49 kept, 50+ and Total dropped
+  expect_equal(prepared$Age, seq(0, 45, 5))
+  expect_equal(prepared$NotOrphaned, round(p_mother[1:10] * 1e5) / 1e5)
+  expect_true("Date" %in% names(prepared))
+  expect_equal(prepare_orphanhood_input(tab, maternal = FALSE)$NotOrphaned, p_father[1:10])
+  # A zero proportion at 85-89 does not stop the fathers: that age is not used
+  expect_true(all(check_data_orphanhood(tab)$pass == "Pass"))
+  for (maternal in c(TRUE, FALSE)) {
+    res <- run_orphanhood(tab, maternal = maternal, mac = if (maternal) 28.28 else 33.5)
+    expect_equal(nrow(res$group_errors), 0)
+    expect_equal(res$params$date_obs %||% 1997.79, 1997.79)
+  }
+})
+
+test_that("a file with one parent refuses the other, and groups without it are reported", {
+  mothers <- iraq_both[, c("Age", "NotOrphanedMother")]
+  expect_equal(orphanhood_parents_available(prepare_orphanhood_input(mothers)), "maternal")
+  expect_error(run_orphanhood(mothers, maternal = FALSE, mac = 33, date_obs = 1997.8), "mother alive only")
+  fathers <- iraq_both[, c("Age", "NotOrphanedFather")]
+  expect_error(run_orphanhood(fathers, maternal = TRUE, mac = 28, date_obs = 1997.8), "father alive only")
+  # A group without fathers' values is reported, the others are estimated
+  both <- rbind(transform(iraq_both[, c("Age", "NotOrphanedMother", "NotOrphanedFather")], .id = 1L),
+                transform(iraq_both[, c("Age", "NotOrphanedMother", "NotOrphanedFather")], NotOrphanedFather = NA, .id = 2L))
+  res <- run_orphanhood(both, maternal = FALSE, mac = 33.5, date_obs = 1997.8)
+  expect_equal(unique(res$estimates$.id), 1L)
+  expect_equal(res$group_errors$.id, "2")
+  expect_equal(res$group_errors$message, ORPHANHOOD_NO_PARENT_MESSAGE)
+  # Validation checks each parent of a file with both
+  bad <- transform(iraq_both[, c("Age", "NotOrphanedMother", "NotOrphanedFather")], NotOrphanedFather = NotOrphanedFather * 100)
+  expect_true(any(check_data_orphanhood(bad)$pass == "Fail"))
+  tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
+  msgs <- c(unname(ORPHANHOOD_PARENT_MESSAGES), ORPHANHOOD_NO_PARENT_MESSAGE)
+  expect_equal(setdiff(msgs, tr$en), character(0))
 })

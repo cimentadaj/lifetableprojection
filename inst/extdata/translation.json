@@ -2566,11 +2566,6 @@
             "es": "Una encuesta: Irak 1997"
         },
         {
-            "en": "Two censuses: Panama 1977-1980",
-            "fr": "Deux recensements : Panama 1977-1980",
-            "es": "Dos censos: Panamá 1977-1980"
-        },
-        {
             "en": "One census with HIV: Kenya 1999",
             "fr": "Un recensement avec VIH : Kenya 1999",
             "es": "Un censo con VIH: Kenia 1999"
@@ -2824,11 +2819,6 @@
             "en": "For the Masquelier-Timaeus method (two observations with HIV), the HIV prevalence, ART and PMTCT series by calendar year are entered in the analysis step.",
             "fr": "Pour la méthode de Masquelier-Timaeus (deux observations avec VIH), les séries de prévalence du VIH, de TAR et de PTME par année civile se saisissent à l'étape d'analyse.",
             "es": "Para el método de Masquelier-Timaeus (dos observaciones con VIH), las series de prevalencia del VIH, TAR y PTMI por año calendario se introducen en el paso de análisis."
-        },
-        {
-            "en": "Sample data: Iraq 1997 survey, Panama 1977 and 1980 censuses, Kenya 1999 census with HIV prevalence (IUSSP Tools for Demographic Estimation), and South Africa 2007 and 2016 surveys with HIV series (Masquelier and Timaeus).",
-            "fr": "Données d'exemple : enquête Irak 1997, recensements Panama 1977 et 1980, recensement Kenya 1999 avec prévalence du VIH (IUSSP Tools for Demographic Estimation), et enquêtes Afrique du Sud 2007 et 2016 avec séries VIH (Masquelier et Timaeus).",
-            "es": "Datos de ejemplo: encuesta de Irak 1997, censos de Panamá 1977 y 1980, censo de Kenia 1999 con prevalencia del VIH (IUSSP Tools for Demographic Estimation), y encuestas de Sudáfrica 2007 y 2016 con series de VIH (Masquelier y Timaeus)."
         },
         {
             "en": "Synthetic-cohort methods that use the change in the proportions not orphaned between the two observations: Timaeus (default), Preston-Chen, or Masquelier-Timaeus for populations affected by HIV/AIDS. The estimates describe mortality between the two observations.",
@@ -4434,6 +4424,41 @@
             "en": "Read the sheet '%s' (the file has %d sheets)",
             "fr": "Feuille lue : '%s' (le fichier compte %d feuilles)",
             "es": "Hoja leída: '%s' (el archivo tiene %d hojas)"
+        },
+        {
+            "en": "Two observations: Panama 1977-1980",
+            "fr": "Deux observations : Panama 1977-1980",
+            "es": "Dos observaciones: Panamá 1977-1980"
+        },
+        {
+            "en": "Sample data: Iraq 1997 survey, mothers and fathers (IUSSP Tools for Demographic Estimation); Panama 1977 and 1980, mothers (MortIndEst example); Kenya 1999 census with HIV prevalence, mothers (IUSSP); and South Africa 2007 and 2016 surveys with HIV series, mothers (Masquelier and Timaeus).",
+            "fr": "Données d'exemple : enquête Irak 1997, mères et pères (IUSSP Tools for Demographic Estimation) ; Panama 1977 et 1980, mères (exemple de MortIndEst) ; recensement Kenya 1999 avec prévalence du VIH, mères (IUSSP) ; et enquêtes Afrique du Sud 2007 et 2016 avec séries VIH, mères (Masquelier et Timaeus).",
+            "es": "Datos de ejemplo: encuesta de Irak 1997, madres y padres (IUSSP Tools for Demographic Estimation); Panamá 1977 y 1980, madres (ejemplo de MortIndEst); censo de Kenia 1999 con prevalencia del VIH, madres (IUSSP); y encuestas de Sudáfrica 2007 y 2016 con series de VIH, madres (Masquelier y Timaeus)."
+        },
+        {
+            "en": "Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored.",
+            "fr": "Ou les deux parents dans un même fichier : NotOrphanedMother et NotOrphanedFather (ou prop_mother_alive et prop_father_alive, ou les effectifs mother_alive et mother_not_alive, father_alive et father_not_alive). Le parent choisi à l'étape d'analyse détermine la colonne utilisée. Les groupes d'âges peuvent être des libellés comme 5-9, et les lignes de total sont ignorées.",
+            "es": "O ambos padres en un mismo archivo: NotOrphanedMother y NotOrphanedFather (o prop_mother_alive y prop_father_alive, o los recuentos mother_alive y mother_not_alive, father_alive y father_not_alive). El progenitor elegido en el paso de análisis determina la columna. Los grupos de edad pueden ser etiquetas como 5-9 y se ignoran las filas de total."
+        },
+        {
+            "en": "MACMother and MACFather: the mean ages of mothers and of fathers at childbearing, for a file with both parents (fathers are usually several years older).",
+            "fr": "MACMother et MACFather : âges moyens des mères et des pères à la naissance de leurs enfants, pour un fichier avec les deux parents (les pères sont en général plus âgés de plusieurs années).",
+            "es": "MACMother y MACFather: edades medias de las madres y de los padres al tener a sus hijos, para un archivo con ambos padres (los padres suelen tener varios años más)."
+        },
+        {
+            "en": "Your data give the proportions with the father alive only: choose the father as the parent",
+            "fr": "Vos données donnent seulement les proportions avec le père en vie : choisissez le père comme parent",
+            "es": "Sus datos solo dan las proporciones con el padre vivo: elija al padre como progenitor"
+        },
+        {
+            "en": "Your data give the proportions with the mother alive only: choose the mother as the parent",
+            "fr": "Vos données donnent seulement les proportions avec la mère en vie : choisissez la mère comme parent",
+            "es": "Sus datos solo dan las proporciones con la madre viva: elija a la madre como progenitora"
+        },
+        {
+            "en": "This group has no proportions not orphaned for the chosen parent",
+            "fr": "Ce groupe n'a pas de proportions de non-orphelins pour le parent choisi",
+            "es": "Este grupo no tiene proporciones de no huérfanos para el progenitor elegido"
         }
     ]
 }
