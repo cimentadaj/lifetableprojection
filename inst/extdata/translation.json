@@ -4459,6 +4459,11 @@
             "en": "This group has no proportions not orphaned for the chosen parent",
             "fr": "Ce groupe n'a pas de proportions de non-orphelins pour le parent choisi",
             "es": "Este grupo no tiene proporciones de no huérfanos para el progenitor elegido"
+        },
+        {
+            "en": "Reset the ages",
+            "fr": "Rétablir les âges",
+            "es": "Restablecer las edades"
         }
     ]
 }

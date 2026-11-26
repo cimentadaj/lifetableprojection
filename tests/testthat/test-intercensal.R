@@ -504,3 +504,20 @@ test_that("bundled samples pass validation and run", {
   panama_file <- utils::read.csv(app_sys("extdata", "intercensal_sample_panama.csv"))
   expect_equal(run_intercensal(panama_file)$summary$median_e0, ic_run()$summary$median_e0)
 })
+
+test_that("the ages for the fit come from the data, reset on new data, and keep a valid choice", {
+  panama <- utils::read.csv(app_sys("extdata", "intercensal_sample_panama.csv"))
+  ages <- sort(unique(intercensal_num(prepare_intercensal_input(panama)$Age)))
+  choices <- intercensal_fit_choices(ages)
+  # Every age group but the open one
+  expect_equal(choices, ages[-length(ages)])
+  default <- intersect(INTERCENSAL_DEFAULT_AGES_FIT, choices)
+  expect_equal(intercensal_fit_selection(choices, NULL), default)
+  # The user's choice is kept on a re-render of the same data
+  expect_equal(intercensal_fit_selection(choices, c("20", "25", "30")), c(20, 25, 30))
+  # New data, or a choice the data do not allow, start from the default
+  expect_equal(intercensal_fit_selection(choices, c("20", "25", "30"), new_data = TRUE), default)
+  expect_equal(intercensal_fit_selection(c(0, 5, 10, 15, 20, 25), c("20", "60")), c(10, 15, 20, 25))
+  tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
+  expect_true("Reset the ages" %in% tr$en)
+})

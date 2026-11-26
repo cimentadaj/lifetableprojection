@@ -293,6 +293,36 @@ intercensal_control_date <- function(year, month, day) {
 }
 
 
+#' Age groups that can be used for the fit
+#'
+#' Every age group of the data but the last (open) one.
+#'
+#' @param ages Sorted ages of the data.
+#' @return Numeric vector.
+#' @noRd
+intercensal_fit_choices <- function(ages) {
+  if (length(ages) > 1) ages[-length(ages)] else ages
+}
+
+#' Age groups selected for the fit
+#'
+#' New data start from the default ages (those of
+#' `INTERCENSAL_DEFAULT_AGES_FIT` the data have); otherwise the current
+#' selection is kept while it is valid for the data.
+#'
+#' @param choices Age groups that can be used (`intercensal_fit_choices()`).
+#' @param current Current selection, or `NULL`.
+#' @param new_data Whether the data changed since the selection was made.
+#' @return Numeric vector of ages.
+#' @noRd
+intercensal_fit_selection <- function(choices, current, new_data = FALSE) {
+  current <- suppressWarnings(as.numeric(current))
+  if (new_data || length(current) == 0 || anyNA(current) || !all(current %in% choices)) {
+    return(intersect(INTERCENSAL_DEFAULT_AGES_FIT, choices))
+  }
+  current
+}
+
 #' Control values that apply to an intercensal survival run on the given data
 #'
 #' Sex and dates are `NULL` when the data carry them; the reference e0 only
@@ -513,6 +543,20 @@ intercensal_module_server <- function(input, output, session) {
       })
       outputOptions(output, "intercensal_back_to_upload_button", suspendWhenHidden = FALSE)
 
+      # Data the controls were last rendered for (see the ages for the fit)
+      rendered_data <- NULL
+
+      # Back to the default ages for the fit
+      shiny::observeEvent(input$reset_ages_fit, {
+        df <- shared$data()
+        prepared <- if (is.null(df)) data.frame() else prepare_intercensal_input(df)
+        choices <- intercensal_fit_choices(sort(unique(intercensal_num(prepared$Age))))
+        shiny.semantic::updateSelectInput(
+          session, "ages_fit",
+          selected = as.character(intercensal_fit_selection(choices, NULL, new_data = TRUE))
+        )
+      })
+
       # Controls panel
       output$intercensal_controls <- shiny::renderUI({
         if (!is.null(session$userData$language_version)) {
@@ -528,11 +572,14 @@ intercensal_module_server <- function(input, output, session) {
         if (length(ages) == 0) {
           return(NULL)
         }
-        fit_choices <- if (length(ages) > 1) ages[-length(ages)] else ages
-        fit_selected <- shiny::isolate(input$ages_fit)
-        if (is.null(fit_selected) || !all(as.numeric(fit_selected) %in% fit_choices)) {
-          fit_selected <- intersect(INTERCENSAL_DEFAULT_AGES_FIT, fit_choices)
-        }
+        fit_choices <- intercensal_fit_choices(ages)
+        # New data start from the default ages; a re-render of the same data
+        # (a language switch) keeps the user's choice
+        new_data <- !identical(df, rendered_data)
+        rendered_data <<- df
+        fit_selected <- intercensal_fit_selection(
+          fit_choices, shiny::isolate(input$ages_fit), new_data = new_data
+        )
         months <- c("January", "February", "March", "April", "May", "June", "July",
                     "August", "September", "October", "November", "December")
         date_inputs <- function(which, title, default) {
@@ -603,6 +650,7 @@ intercensal_module_server <- function(input, output, session) {
             selected = as.character(fit_selected),
             multiple = TRUE
           ),
+          shiny::actionButton(ns("reset_ages_fit"), i18n$t("Reset the ages"), class = "ui mini basic button"),
           shiny::p(class = "intercensal-hint", i18n$t("The selected level is the median of the levels implied by these age groups.")),
           shiny::div(
             class = "intercensal-inline",
