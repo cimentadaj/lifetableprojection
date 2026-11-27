@@ -327,14 +327,15 @@ test_that("an uploaded file feeds COMBIN, and other indicators of MATCH", {
   expect_lt(max(abs(res$summary$q45_15 - mlt_upload_example$q1560)), 0.005)
 })
 
-test_that("an uploaded file says what is missing or too much", {
+test_that("an uploaded file says what is missing", {
   expect_error(mlt_requests_from_upload(mlt_upload_example, "match", "35q15"),
                "Your file has no 35q15 column (for example 35q15, x35q15)", fixed = TRUE)
   expect_error(mlt_requests_from_upload(mlt_upload_example[, c("district_name", "Sex", "e0")], "combin"),
                "no 45q15 column")
   expect_error(mlt_requests_from_upload(mlt_upload_example[, -4], "match", "e0"), "needs a Sex column")
-  expect_error(mlt_requests_from_upload(mlt_upload_example, "match", "e0", max_rows = 5),
-               "Your file has 8 rows: build at most 5 life tables at a time", fixed = TRUE)
+  # No limit on the rows: a file of 2,500 tables is read whole
+  big <- mlt_upload_example[rep(seq_len(nrow(mlt_upload_example)), length.out = 2500), ]
+  expect_equal(nrow(mlt_requests_from_upload(big, "match", "e0")$requests), 2500)
   # Both sexes together cannot be built: those rows are reported, the others built
   total <- transform(mlt_upload_example, Sex = ifelse(seq_along(Sex) == 1, "Total", Sex))
   res <- run_mlt(mlt_requests_from_upload(total, "match", "e0")$requests, "match", "CD_West", "e0")
@@ -356,8 +357,11 @@ test_that("Uganda districts: the e0, 5q0 and 45q15 files build MATCH and COMBIN 
   e0 <- read_uploaded_file(file.path(dir, "UGA_districts_e0.xlsx"))
   q5 <- read_uploaded_file(file.path(dir, "UGA_district_q0_5.xlsx"))
   q45 <- read_uploaded_file(file.path(dir, "UGA_district_q1560.xlsx"))
-  # The whole file is more than one run builds
-  expect_error(mlt_requests_from_upload(e0, "match", "e0"), "15,288 rows")
+  # The whole file is read: one table per row, named by district and year
+  whole <- mlt_requests_from_upload(e0, "match", "e0")
+  expect_equal(nrow(whole$requests), 15288)
+  expect_equal(whole$name_columns, c("district_name", "Year"))
+  expect_false(anyDuplicated(whole$requests$Name) > 0)
   national <- mlt_requests_from_upload(e0[e0$district_code == 0, ], "match", "e0")
   expect_equal(national$name_columns, "Year")
   res <- run_mlt(national$requests, "match", "CD_North", "e0")
@@ -387,4 +391,45 @@ test_that("many tables that could not be built are listed once per reason", {
   lines <- mlt_failed_lines(many, en)
   expect_equal(lines, c("Sex must be Female or Male (38 tables, e.g. Area 1; Area 2; Area 3)",
                         "A value of e0 is required (Area 39; Area 40)"))
+})
+
+test_that("MATCH with cached levels gives the vendored function's tables exactly", {
+  for (family in MLT_FAMILIES) {
+    for (sex in c("f", "m")) {
+      for (indicator in names(MLT_INDICATORS)) {
+        rng <- mlt_range(family, if (sex == "f") "female" else "male", indicator)
+        # Inside the range, at both ends and on a model life table's level
+        lvls <- mlt_match_levels(family, sex, indicator)$lvls
+        values <- c(rng[1] + diff(rng) * c(0.001, 0.37, 0.999), lvls[5])
+        for (value in values) {
+          expect_identical(
+            mlt_match_single(type = family, Sex = sex, indicator = indicator, value = value, OAnew = 110),
+            lt_model_cdun_match_single(type = family, Sex = sex, indicator = indicator, value = value, OAnew = 110),
+            label = paste(family, sex, indicator, value)
+          )
+        }
+      }
+    }
+  }
+})
+
+test_that("building many tables reports its progress", {
+  req <- data.frame(Name = paste("t", 1:250), Sex = rep(c("female", "male"), 125),
+                    value = seq(40, 70, length.out = 250))
+  calls <- list()
+  res <- run_mlt(req, "match", "CD_West", "e0",
+                 progress = function(done, total) calls[[length(calls) + 1]] <<- c(done, total))
+  done <- vapply(calls, `[`, numeric(1), 1)
+  expect_equal(done[1], 0)
+  expect_equal(utils::tail(done, 1), 250)
+  expect_true(all(diff(done) > 0))
+  expect_true(all(vapply(calls, `[`, numeric(1), 2) == 250))
+  expect_lte(length(calls), 101)
+  expect_equal(nrow(res$summary), 250)
+  expect_lt(max(abs(res$summary$e0 - req$value)), 0.1)
+  # The tables are bound as before: a data frame, rows numbered from 1
+  expect_s3_class(res$single, "data.frame")
+  expect_false(inherits(res$single, "tbl_df"))
+  expect_equal(rownames(res$single)[1:3], c("1", "2", "3"))
+  expect_equal(nrow(res$single), 250 * 111)
 })

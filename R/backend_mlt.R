@@ -123,6 +123,91 @@ mlt_levels <- function(family, sex) {
   levels
 }
 
+#' Model life tables of a family and sex ordered by an indicator, for MATCH
+#'
+#' The first part of `lt_model_cdun_match_single()` (vendored unchanged in
+#' vendor_mortpak_mlt.R): the level of every model life table on the
+#' indicator, sorted by level and age. It depends only on the family, sex
+#' and indicator, yet the vendored function recomputes it for each table (for
+#' e0 it builds all 39 life tables of the family each time), so it is
+#' computed once here and kept in `mlt_cache`.
+#'
+#' @return List with `mlts` (levels and m(x) by age), `lvls` (the levels)
+#'   and `region` (of the Coale-Demeny family, for `DemoTools`).
+#' @noRd
+mlt_match_levels <- function(type, Sex, indicator, a0rule = "cd") {
+  key <- paste("match", type, Sex, indicator, a0rule)
+  if (!is.null(mlt_cache[[key]])) {
+    return(mlt_cache[[key]])
+  }
+  sexcode <- ifelse(Sex == "m", 1, ifelse(Sex == "f", 2, NA))
+  MLTlookup <- MortCast::MLT1Ylookup
+  MLTlookup <- as.data.frame(MLTlookup[MLTlookup$type == type & MLTlookup$sex == sexcode, ])
+  MLTlookup$index <- MLTlookup$e0
+  region <- "w"
+  if (tolower(substr(type, 1, 2)) == "cd") {
+    region <- tolower(substr(type, 4, 4))
+  }
+  if (indicator == "e0") {
+    mlts <- MLTlookup[, c("type", "sex", "index", "age", "mx")]
+    mlts$level <- NA
+    for (level0 in unique(mlts$index)) {
+      mlts$level[mlts$index == level0] <- DemoTools::lt_single_mx(
+        nMx = mlts$mx[mlts$index == level0], Age = mlts$age[mlts$index == level0],
+        Sex = Sex, a0rule = a0rule, region = region
+      )$ex[1]
+    }
+  } else if (indicator %in% c("1q0", "5q0")) {
+    age <- if (indicator == "1q0") 1 else 5
+    mlts <- MLTlookup[MLTlookup$age == age, c("type", "sex", "index", "lx")]
+    mlts$level <- 1 - (mlts$lx / 100000)
+    mlts <- merge(MLTlookup, mlts[, c("type", "sex", "index", "level")], by = c("type", "sex", "index"))
+  } else if (indicator %in% c("35q15", "45q15")) {
+    upper <- if (indicator == "45q15") 60 else 50
+    mlts <- MLTlookup[MLTlookup$age %in% c(15, upper), c("type", "sex", "index", "age", "lx")]
+    mlts <- stats::reshape(mlts, direction = "wide", timevar = "age",
+                           idvar = c("type", "sex", "index"), sep = "_")
+    mlts$level <- 1 - (mlts[[paste0("lx_", upper)]] / mlts$lx_15)
+    mlts <- merge(MLTlookup, mlts[, c("type", "sex", "index", "level")], by = c("type", "sex", "index"))
+  } else {
+    stop(sprintf("indicator should be one of: %s", paste(names(MLT_INDICATORS), collapse = ", ")))
+  }
+  mlts <- mlts[order(mlts$level, mlts$age), ]
+  out <- list(mlts = mlts, lvls = unique(mlts$level), region = region)
+  mlt_cache[[key]] <- out
+  out
+}
+
+#' Single-age model life table matching one indicator (MATCH)
+#'
+#' Same arguments and result as the vendored
+#' `lt_model_cdun_match_single()`, and the same calculation: the two model
+#' life tables whose levels bracket the value, interpolated in log m(x).
+#' The levels come from `mlt_match_levels()`, so a file of thousands of
+#' tables does not recompute them for each one. A test checks the result is
+#' identical to the vendored function's.
+#' @noRd
+mlt_match_single <- function(type, indicator, value, radix = 1e+05, a0rule = "cd", Sex = "m",
+                             IMR = NA, mod = TRUE, SRB = 1.05, OAnew = 130) {
+  levels <- mlt_match_levels(type, Sex, indicator, a0rule)
+  mlts <- levels$mlts
+  lvls <- levels$lvls
+  iord <- which.min(abs(value - lvls))
+  lower <- ifelse(lvls[iord] <= value, iord, iord - 1)
+  higher <- lower + 1
+  if (lower == length(lvls)) {
+    higher <- lower
+    lower <- lower - 1
+  }
+  mlt_match <- mlts[mlts$level %in% c(lvls[c(lower, higher)]), c("level", "age", "mx")]
+  mlt_match <- stats::reshape(mlt_match, direction = "wide", timevar = "level",
+                              idvar = "age", sep = "_")
+  pct_val <- (value - lvls[lower]) / (lvls[higher] - lvls[lower])
+  mx_hat <- exp((1.0 - pct_val) * log(mlt_match[, 2]) + pct_val * log(mlt_match[, 3]))
+  DemoTools::lt_single_mx(nMx = mx_hat, Sex = Sex, a0rule = a0rule, OAG = TRUE, OAnew = OAnew,
+                          radix = radix, region = levels$region, IMR = IMR, mod = mod, SRB = SRB)
+}
+
 #' Range of an indicator in a family and sex
 #' @noRd
 mlt_range <- function(family, sex, indicator) {
@@ -187,7 +272,7 @@ mlt_table <- function(family, sex, method = "match", indicator = "e0", value = N
       stop(sprintf("indicator should be one of: %s", paste(names(MLT_INDICATORS), collapse = ", ")))
     }
     mlt_check_value(family, sex, indicator, value)
-    single <- lt_model_cdun_match_single(
+    single <- mlt_match_single(
       type = family, Sex = sex_code, indicator = indicator, value = value, OAnew = open_age
     )
   } else if (identical(method, "combin")) {
@@ -234,20 +319,12 @@ MLT_PLOT_MEASURES <- c(
 MLT_MESSAGE_TEMPLATES <- c(
   "%s = %s is outside the range of this model life table family for this sex (%s to %s)",
   "A value of %s is required",
-  "Your file has no %s column (for example %s)",
-  "Your file has %s rows: build at most %s life tables at a time. Keep the rows you need (for example some years or areas) and upload the file again"
+  "Your file has no %s column (for example %s)"
 )
 
 #' Most life tables drawn together on the chart
 #' @noRd
 MLT_MAX_PLOTTED <- 12
-
-#' Most life tables built from one uploaded file
-#'
-#' About 20 ms each: 2,000 tables take some 40 seconds, during which the
-#' app's R process serves no one else.
-#' @noRd
-MLT_MAX_UPLOAD_ROWS <- 2000
 
 #' Column names read as each indicator in an uploaded file
 #'
@@ -289,13 +366,12 @@ mlt_upload_columns <- function(df) {
 #' @param method `"match"` or `"combin"`.
 #' @param indicator Indicator of MATCH.
 #' @param adult_indicator Adult indicator of COMBIN.
-#' @param max_rows Most rows accepted.
 #' @return List with `requests` (as `run_mlt()` takes them: `Name`, `Sex`
 #'   codes, `value` or `q1`, `q5` and `adult`), `name_columns` and
 #'   `value_columns` (indicator = column).
 #' @noRd
 mlt_requests_from_upload <- function(df, method = "match", indicator = "e0",
-                                     adult_indicator = "45q15", max_rows = MLT_MAX_UPLOAD_ROWS) {
+                                     adult_indicator = "45q15") {
   df <- as.data.frame(df, stringsAsFactors = FALSE)
   # Rows left empty at the end of a spreadsheet are skipped
   empty <- if (nrow(df) == 0) logical(0) else {
@@ -320,10 +396,6 @@ mlt_requests_from_upload <- function(df, method = "match", indicator = "e0",
     }
   } else if (!indicator %in% names(found)) {
     stop(sprintf("Your file has no %s column (for example %s)", indicator, examples[[indicator]]))
-  }
-  if (nrow(df) > max_rows) {
-    stop(sprintf("Your file has %s rows: build at most %s life tables at a time. Keep the rows you need (for example some years or areas) and upload the file again",
-                 format(nrow(df), big.mark = ","), format(max_rows, big.mark = ",")))
   }
 
   # Columns that name the tables
@@ -396,6 +468,8 @@ mlt_sex_from_input <- function(x, labels = MLT_SEX_LABELS) {
 #' @param indicator For MATCH, the indicator of `value`.
 #' @param adult_indicator For COMBIN, `"45q15"` or `"35q15"`.
 #' @param open_age Open age group of the output tables.
+#' @param progress Optional function called as `progress(done, total)` while
+#'   the tables are built, about a hundred times, to show a progress bar.
 #' @return List with `summary` (one row per table built: what was asked and
 #'   the indicators achieved), `single` and `abridged` (the life tables, with
 #'   `Name` and `Sex`), `failed` (`Name` and `message` of the rows that could
@@ -403,7 +477,8 @@ mlt_sex_from_input <- function(x, labels = MLT_SEX_LABELS) {
 #'   match) and `params`.
 #' @noRd
 run_mlt <- function(requests, method = "match", family = "CD_West", indicator = "e0",
-                    adult_indicator = "45q15", open_age = MLT_DEFAULT_OPEN_AGE) {
+                    adult_indicator = "45q15", open_age = MLT_DEFAULT_OPEN_AGE,
+                    progress = NULL) {
   if (!method %in% names(MLT_METHODS)) {
     stop("method should be 'match' or 'combin'")
   }
@@ -428,7 +503,10 @@ run_mlt <- function(requests, method = "match", family = "CD_West", indicator = 
   single_rows <- list()
   abridged_rows <- list()
   failed <- list()
-  for (i in seq_len(nrow(requests))) {
+  total <- nrow(requests)
+  step <- max(1, ceiling(total / 100))
+  for (i in seq_len(total)) {
+    if (!is.null(progress) && (i - 1) %% step == 0) progress(i - 1, total)
     row <- requests[i, ]
     res <- tryCatch({
       sex <- as.character(row$Sex)
@@ -464,7 +542,14 @@ run_mlt <- function(requests, method = "match", family = "CD_West", indicator = 
     single_rows[[length(single_rows) + 1]] <- cbind(Name = row$Name, Sex = row$Sex, res$single, stringsAsFactors = FALSE)
     abridged_rows[[length(abridged_rows) + 1]] <- cbind(Name = row$Name, Sex = row$Sex, res$abridged, stringsAsFactors = FALSE)
   }
-  bind <- function(x) if (length(x) == 0) NULL else { out <- do.call(rbind, x); rownames(out) <- NULL; out }
+  if (!is.null(progress)) progress(total, total)
+  # bind_rows: rbind() of 15,000 tables takes seconds, bind_rows a fraction
+  bind <- function(x) {
+    if (length(x) == 0) return(NULL)
+    out <- as.data.frame(dplyr::bind_rows(x))
+    rownames(out) <- NULL
+    out
+  }
   list(
     summary = bind(summary_rows),
     single = bind(single_rows),

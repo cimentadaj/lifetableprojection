@@ -4496,14 +4496,19 @@
             "es": "Su archivo no tiene una columna %s (por ejemplo %s)"
         },
         {
-            "en": "Your file has %s rows: build at most %s life tables at a time. Keep the rows you need (for example some years or areas) and upload the file again",
-            "fr": "Votre fichier a %s lignes : construisez au plus %s tables de mortalité à la fois. Gardez les lignes utiles (par exemple certaines années ou zones) et importez à nouveau le fichier",
-            "es": "Su archivo tiene %s filas: construya como máximo %s tablas de mortalidad a la vez. Conserve las filas que necesite (por ejemplo algunos años o áreas) y cargue de nuevo el archivo"
+            "en": "Or upload a CSV or Excel file below the table, with one row per life table: a Sex column, the indicator columns, and columns that name the tables, such as district and year. A file of thousands of tables takes some minutes; a bar shows the progress.",
+            "fr": "Ou importez un fichier CSV ou Excel sous le tableau, avec une ligne par table de mortalité : une colonne Sex, les colonnes des indicateurs et des colonnes qui nomment les tables, comme le district et l'année. Un fichier de milliers de tables prend quelques minutes ; une barre indique l'avancement.",
+            "es": "O cargue un archivo CSV o Excel debajo de la tabla, con una fila por tabla de mortalidad: una columna Sex, las columnas de los indicadores y columnas que den nombre a las tablas, como el distrito y el año. Un archivo de miles de tablas tarda algunos minutos; una barra muestra el avance."
         },
         {
-            "en": "Or upload a CSV or Excel file below the table, with one row per life table (up to 2,000 at a time): a Sex column, the indicator columns, and columns that name the tables, such as district and year.",
-            "fr": "Ou importez un fichier CSV ou Excel sous le tableau, avec une ligne par table de mortalité (jusqu'à 2 000 à la fois) : une colonne Sex, les colonnes des indicateurs et des colonnes qui nomment les tables, comme le district et l'année.",
-            "es": "O cargue un archivo CSV o Excel debajo de la tabla, con una fila por tabla de mortalidad (hasta 2.000 a la vez): una columna Sex, las columnas de los indicadores y columnas que den nombre a las tablas, como el distrito y el año."
+            "en": "Building the life tables",
+            "fr": "Construction des tables de mortalité",
+            "es": "Construyendo las tablas de mortalidad"
+        },
+        {
+            "en": "%s of %s",
+            "fr": "%s sur %s",
+            "es": "%s de %s"
         },
         {
             "en": "Search:",

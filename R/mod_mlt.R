@@ -380,7 +380,7 @@ mlt_module_server <- function(input, output, session) {
           shiny::tags$ol(
             shiny::tags$li(i18n$t("Choose the method, the model life table family and the indicator on the left.")),
             shiny::tags$li(i18n$t("Type the life tables to build in the table: one row per life table, with a name, the sex and the value(s). You can paste rows from a spreadsheet, and right-click the table to add or remove rows.")),
-            shiny::tags$li(i18n$t("Or upload a CSV or Excel file below the table, with one row per life table (up to 2,000 at a time): a Sex column, the indicator columns, and columns that name the tables, such as district and year.")),
+            shiny::tags$li(i18n$t("Or upload a CSV or Excel file below the table, with one row per life table: a Sex column, the indicator columns, and columns that name the tables, such as district and year. A file of thousands of tables takes some minutes; a bar shows the progress.")),
             shiny::tags$li(i18n$t("Click 'Build life tables'. Each table is built by single year of age, with its abridged version, and can be downloaded."))
           ),
           shiny::p(class = "mlt-hint", i18n$t("Probabilities of dying (1q0, 5q0, 45q15, 35q15) are proportions, e.g. 0.05. The tables are by sex: there is no both-sexes table."))
@@ -720,10 +720,25 @@ mlt_module_server <- function(input, output, session) {
         }
         params$requests <- params$upload$requests
       }
-      result <- tryCatch(
+      build <- function(progress = NULL) {
         run_mlt(params$requests, method = params$method, family = params$family,
                 indicator = params$indicator, adult_indicator = params$adult_indicator,
-                open_age = params$open_age),
+                open_age = params$open_age, progress = progress)
+      }
+      # A file of thousands of tables takes minutes: a progress bar says how
+      # far it is (and its messages keep the connection active meanwhile)
+      result <- tryCatch(
+        if (NROW(params$requests) > 50) {
+          shiny::withProgress(message = i18n$t("Building the life tables"), value = 0, {
+            build(function(done, total) {
+              shiny::setProgress(done / total, detail = sprintf(
+                i18n$t("%s of %s"), format(done, big.mark = ","), format(total, big.mark = ",")
+              ))
+            })
+          })
+        } else {
+          build()
+        },
         error = function(e) list(error = translate_messages(conditionMessage(e), i18n, MLT_MESSAGE_TEMPLATES))
       )
       if (is.null(result$error)) {
@@ -808,7 +823,9 @@ mlt_module_server <- function(input, output, session) {
           shiny.semantic::selectInput(
             ns("table_name"), i18n$t("Life table"),
             choices = names_built,
-            selected = if (isTRUE(shiny::isolate(input$table_name) %in% names_built)) shiny::isolate(input$table_name) else names_built[1]
+            selected = if (isTRUE(shiny::isolate(input$table_name) %in% names_built)) shiny::isolate(input$table_name) else names_built[1],
+            # Thousands of tables from a file: type part of a name to find one
+            type = if (length(names_built) > 15) "fluid search selection" else "fluid selection"
           ),
           shiny.semantic::selectInput(
             ns("table_ages"), i18n$t("Ages"),
