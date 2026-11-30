@@ -466,9 +466,11 @@ MLT_PARALLEL_MIN_ROWS <- 50
 #' Cores used to build many COMBIN model life tables at once
 #'
 #' The option `lifetableprojection.mlt_cores` or the environment variable
-#' `ODAP_MLT_CORES` sets the number; otherwise all physical cores but one, at
-#' most 8, so the server keeps cores for other users. Always 1 on Windows,
-#' where processes cannot be forked.
+#' `ODAP_MLT_CORES` sets the number; otherwise all CPUs but one, at most 8,
+#' so the server keeps a CPU for other users. CPUs, not physical cores: a
+#' cloud server of 8 virtual CPUs often reports 4 physical cores, and 7
+#' workers on it build COMBIN faster than 3. Always 1 on Windows, where
+#' processes cannot be forked.
 #' @return Integer, at least 1.
 #' @noRd
 mlt_cores <- function() {
@@ -479,8 +481,7 @@ mlt_cores <- function() {
   if (length(set) == 1 && !is.na(set) && set >= 1) {
     return(set)
   }
-  found <- parallel::detectCores(logical = FALSE)
-  if (is.na(found)) found <- parallel::detectCores()
+  found <- parallel::detectCores()
   if (is.na(found)) found <- 2L
   as.integer(max(1L, min(8L, found - 1L)))
 }
