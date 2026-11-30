@@ -259,17 +259,20 @@ mlt_requests_from_table <- function(df, method, sex_labels = MLT_SEX_LABELS) {
 #'
 #' One line per table when there are few; otherwise one line per message,
 #' with the number of tables and the first three (an uploaded file can have
-#' hundreds of rows for both sexes, which cannot be built).
+#' hundreds of rows for both sexes, which cannot be built). Values outside
+#' the family's range are grouped by indicator and range, without each value.
 #'
 #' @param failed Data frame with `Name` and `message` (`run_mlt()$failed`).
 #' @param i18n Translator object.
 #' @return Character vector.
 #' @noRd
 mlt_failed_lines <- function(failed, i18n) {
-  messages <- translate_messages(failed$message, i18n, MLT_MESSAGE_TEMPLATES)
   if (nrow(failed) <= 10) {
-    return(paste0(failed$Name, ": ", messages))
+    return(paste0(failed$Name, ": ", translate_messages(failed$message, i18n, MLT_MESSAGE_TEMPLATES)))
   }
+  reason <- sub("^(\\S+) = \\S+ (is outside the range of this model life table family for this sex \\(.*\\))$",
+                "\\1 \\2", failed$message)
+  messages <- translate_messages(reason, i18n, MLT_MESSAGE_TEMPLATES)
   vapply(unique(messages), function(msg) {
     names_hit <- failed$Name[messages == msg]
     where <- if (length(names_hit) <= 3) {

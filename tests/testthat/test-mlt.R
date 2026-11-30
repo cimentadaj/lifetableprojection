@@ -391,6 +391,16 @@ test_that("many tables that could not be built are listed once per reason", {
   lines <- mlt_failed_lines(many, en)
   expect_equal(lines, c("Sex must be Female or Male (38 tables, e.g. Area 1; Area 2; Area 3)",
                         "A value of e0 is required (Area 39; Area 40)"))
+  # Values outside the range: one line per indicator and range, not per value
+  out <- data.frame(Name = paste("D", 1:12),
+                    message = sprintf("45q15 = %.4f is outside the range of this model life table family for this sex (0.0000 to %s)",
+                                      0.80 + (1:12) / 100, rep(c("0.7105", "0.6832"), c(9, 3))))
+  expect_equal(mlt_failed_lines(out, en), c(
+    "45q15 is outside the range of this model life table family for this sex (0.0000 to 0.7105) (9 tables, e.g. D 1; D 2; D 3)",
+    "45q15 is outside the range of this model life table family for this sex (0.0000 to 0.6832) (D 10; D 11; D 12)"
+  ))
+  fr <- usei18n_local(); fr$set_translation_language("fr")
+  expect_match(mlt_failed_lines(out, fr)[1], "^45q15 sort de la plage de cette famille de tables types pour ce sexe \\(0.0000 à 0.7105\\)")
 })
 
 test_that("MATCH with cached levels gives the vendored function's tables exactly", {
@@ -432,4 +442,52 @@ test_that("building many tables reports its progress", {
   expect_false(inherits(res$single, "tbl_df"))
   expect_equal(rownames(res$single)[1:3], c("1", "2", "3"))
   expect_equal(nrow(res$single), 250 * 111)
+})
+
+test_that("several cores build the same tables as one, in the same order", {
+  skip_on_os("windows")
+  n <- 64
+  req <- data.frame(
+    Name = paste("Area", seq_len(n)),
+    Sex = rep(c("female", "male"), n / 2),
+    q1 = NA,
+    q5 = seq(0.05, 0.2, length.out = n),
+    adult = seq(0.15, 0.4, length.out = n),
+    stringsAsFactors = FALSE
+  )
+  # Rows that fail: both sexes, and adult mortality outside the family
+  req$Sex[3] <- "Total"
+  req$adult[10] <- 0.95
+  one <- run_mlt(req, "combin", "CD_West", adult_indicator = "45q15", cores = 1)
+  calls <- 0
+  four <- run_mlt(req, "combin", "CD_West", adult_indicator = "45q15", cores = 4,
+                  progress = function(done, total) calls <<- calls + 1)
+  for (part in c("summary", "single", "abridged", "failed")) {
+    expect_identical(four[[part]], one[[part]], label = part)
+  }
+  expect_equal(nrow(four$failed), 2)
+  expect_equal(nrow(four$summary), n - 2)
+  expect_gt(calls, 1)
+  # MATCH is built in this process whatever the cores: forking costs more
+  req_e0 <- data.frame(Name = paste("t", 1:60), Sex = rep(c("female", "male"), 30),
+                       value = seq(30, 80, length.out = 60))
+  forked <- FALSE
+  testthat::local_mocked_bindings(mlt_parallel_lapply = function(...) { forked <<- TRUE; lapply(...) })
+  expect_identical(run_mlt(req_e0, "match", "UN_General", "e0", cores = 3)$single,
+                   run_mlt(req_e0, "match", "UN_General", "e0", cores = 1)$single)
+  expect_false(forked)
+})
+
+test_that("the number of cores can be set and is at least one", {
+  old <- options(lifetableprojection.mlt_cores = 3)
+  on.exit(options(old), add = TRUE)
+  expect_equal(mlt_cores(), 3L)
+  options(lifetableprojection.mlt_cores = NULL)
+  if (!nzchar(Sys.getenv("ODAP_MLT_CORES"))) {
+    n <- mlt_cores()
+    expect_true(n >= 1 && n <= 8)
+  }
+  # Too few tables to be worth the workers: built in this process
+  small <- data.frame(Name = c("a", "b"), Sex = c("female", "male"), value = c(50, 60))
+  expect_equal(nrow(run_mlt(small, "match", "CD_West", "e0", cores = 8)$summary), 2)
 })

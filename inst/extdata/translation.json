@@ -4331,6 +4331,11 @@
             "es": "%s = %s queda fuera del rango de esta familia de tablas modelo para este sexo (%s a %s)"
         },
         {
+            "en": "%s is outside the range of this model life table family for this sex (%s to %s)",
+            "fr": "%s sort de la plage de cette famille de tables types pour ce sexe (%s à %s)",
+            "es": "%s queda fuera del rango de esta familia de tablas modelo para este sexo (%s a %s)"
+        },
+        {
             "en": "A value of %s is required",
             "fr": "Une valeur de %s est obligatoire",
             "es": "Se necesita un valor de %s"

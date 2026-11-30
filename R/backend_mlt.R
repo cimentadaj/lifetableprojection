@@ -318,6 +318,7 @@ MLT_PLOT_MEASURES <- c(
 #' @noRd
 MLT_MESSAGE_TEMPLATES <- c(
   "%s = %s is outside the range of this model life table family for this sex (%s to %s)",
+  "%s is outside the range of this model life table family for this sex (%s to %s)",
   "A value of %s is required",
   "Your file has no %s column (for example %s)"
 )
@@ -456,6 +457,67 @@ mlt_sex_from_input <- function(x, labels = MLT_SEX_LABELS) {
   out
 }
 
+#' Fewest COMBIN tables built with several cores
+#'
+#' Below it, starting the worker processes costs more than it saves.
+#' @noRd
+MLT_PARALLEL_MIN_ROWS <- 50
+
+#' Cores used to build many COMBIN model life tables at once
+#'
+#' The option `lifetableprojection.mlt_cores` or the environment variable
+#' `ODAP_MLT_CORES` sets the number; otherwise all physical cores but one, at
+#' most 8, so the server keeps cores for other users. Always 1 on Windows,
+#' where processes cannot be forked.
+#' @return Integer, at least 1.
+#' @noRd
+mlt_cores <- function() {
+  if (.Platform$OS.type == "windows") {
+    return(1L)
+  }
+  set <- suppressWarnings(as.integer(getOption("lifetableprojection.mlt_cores", Sys.getenv("ODAP_MLT_CORES", ""))))
+  if (length(set) == 1 && !is.na(set) && set >= 1) {
+    return(set)
+  }
+  found <- parallel::detectCores(logical = FALSE)
+  if (is.na(found)) found <- parallel::detectCores()
+  if (is.na(found)) found <- 2L
+  as.integer(max(1L, min(8L, found - 1L)))
+}
+
+#' Fill the caches the model life tables read, before forking workers
+#'
+#' A forked worker starts from a copy of this process, so what it caches is
+#' lost when it ends: without this each worker would rebuild the levels of
+#' the family for every batch.
+#' @noRd
+mlt_warm_cache <- function(sexes, method, family, indicator) {
+  if (!family %in% MLT_FAMILIES) {
+    return(invisible(NULL))
+  }
+  for (sex in intersect(unique(as.character(sexes)), names(MLT_SEX_LABELS))) {
+    mlt_levels(family, sex)
+    if (identical(method, "match") && indicator %in% names(MLT_INDICATORS)) {
+      mlt_match_levels(family, mlt_sex_code(sex), indicator)
+    }
+  }
+  invisible(NULL)
+}
+
+#' lapply() over forked processes
+#'
+#' A worker that dies (for example out of memory) returns an error object
+#' instead of a result: its rows are then built in this process.
+#' @noRd
+mlt_parallel_lapply <- function(x, fun, cores) {
+  out <- parallel::mclapply(x, fun, mc.cores = cores, mc.preschedule = TRUE)
+  lost <- vapply(out, function(r) is.null(r) || inherits(r, "try-error"), logical(1))
+  if (any(lost)) {
+    out[lost] <- lapply(x[lost], fun)
+  }
+  out
+}
+
 #' Build the model life tables listed in the input table
 #'
 #' Each row of `requests` is one life table; a row that fails is reported and
@@ -470,6 +532,9 @@ mlt_sex_from_input <- function(x, labels = MLT_SEX_LABELS) {
 #' @param open_age Open age group of the output tables.
 #' @param progress Optional function called as `progress(done, total)` while
 #'   the tables are built, about a hundred times, to show a progress bar.
+#' @param cores Processes that build COMBIN tables at once (`mlt_cores()`).
+#'   MATCH, and runs of fewer than `MLT_PARALLEL_MIN_ROWS` tables, use one:
+#'   a MATCH table takes about 2 ms, less than the workers cost to start.
 #' @return List with `summary` (one row per table built: what was asked and
 #'   the indicators achieved), `single` and `abridged` (the life tables, with
 #'   `Name` and `Sex`), `failed` (`Name` and `message` of the rows that could
@@ -478,7 +543,7 @@ mlt_sex_from_input <- function(x, labels = MLT_SEX_LABELS) {
 #' @noRd
 run_mlt <- function(requests, method = "match", family = "CD_West", indicator = "e0",
                     adult_indicator = "45q15", open_age = MLT_DEFAULT_OPEN_AGE,
-                    progress = NULL) {
+                    progress = NULL, cores = mlt_cores()) {
   if (!method %in% names(MLT_METHODS)) {
     stop("method should be 'match' or 'combin'")
   }
@@ -499,14 +564,8 @@ run_mlt <- function(requests, method = "match", family = "CD_West", indicator = 
   names_in[is.na(names_in) | !nzchar(names_in)] <- paste("Table", which(is.na(names_in) | !nzchar(names_in)))
   requests$Name <- make.unique(names_in, sep = " ")
 
-  summary_rows <- list()
-  single_rows <- list()
-  abridged_rows <- list()
-  failed <- list()
-  total <- nrow(requests)
-  step <- max(1, ceiling(total / 100))
-  for (i in seq_len(total)) {
-    if (!is.null(progress) && (i - 1) %% step == 0) progress(i - 1, total)
+  # One life table: its summary row and tables, or why it failed
+  build_one <- function(i) {
     row <- requests[i, ]
     res <- tryCatch({
       sex <- as.character(row$Sex)
@@ -522,39 +581,59 @@ run_mlt <- function(requests, method = "match", family = "CD_West", indicator = 
       }
     }, error = function(e) e)
     if (inherits(res, "error")) {
-      failed[[length(failed) + 1]] <- data.frame(Name = row$Name, message = conditionMessage(res),
-                                                 stringsAsFactors = FALSE)
-      next
+      return(list(failed = data.frame(Name = row$Name, message = conditionMessage(res),
+                                      stringsAsFactors = FALSE)))
     }
     asked <- if (identical(method, "match")) {
       stats::setNames(list(num(row$value)), indicator)
     } else {
       stats::setNames(list(num(row$q1), num(row$q5), num(row$adult)), c("1q0", "5q0", adult_indicator))
     }
-    summary_rows[[length(summary_rows) + 1]] <- data.frame(
-      Name = row$Name, Sex = row$Sex, family = family, method = method,
-      asked = paste(sprintf("%s = %s", names(asked), vapply(asked, function(v) if (is.na(v)) "-" else format(v), "")),
-                    collapse = ", "),
-      e0 = res$achieved[["e0"]], q1 = res$achieved[["1q0"]], q5 = res$achieved[["5q0"]],
-      q45_15 = res$achieved[["45q15"]], q35_15 = res$achieved[["35q15"]],
-      stringsAsFactors = FALSE
+    list(
+      summary = data.frame(
+        Name = row$Name, Sex = row$Sex, family = family, method = method,
+        asked = paste(sprintf("%s = %s", names(asked), vapply(asked, function(v) if (is.na(v)) "-" else format(v), "")),
+                      collapse = ", "),
+        e0 = res$achieved[["e0"]], q1 = res$achieved[["1q0"]], q5 = res$achieved[["5q0"]],
+        q45_15 = res$achieved[["45q15"]], q35_15 = res$achieved[["35q15"]],
+        stringsAsFactors = FALSE
+      ),
+      single = cbind(Name = row$Name, Sex = row$Sex, res$single, stringsAsFactors = FALSE),
+      abridged = cbind(Name = row$Name, Sex = row$Sex, res$abridged, stringsAsFactors = FALSE)
     )
-    single_rows[[length(single_rows) + 1]] <- cbind(Name = row$Name, Sex = row$Sex, res$single, stringsAsFactors = FALSE)
-    abridged_rows[[length(abridged_rows) + 1]] <- cbind(Name = row$Name, Sex = row$Sex, res$abridged, stringsAsFactors = FALSE)
+  }
+
+  total <- nrow(requests)
+  if (total < MLT_PARALLEL_MIN_ROWS || !identical(method, "combin")) cores <- 1L
+  if (cores > 1) {
+    # Workers start from a copy of this process: fill the caches once here
+    mlt_warm_cache(requests$Sex, method, family, indicator)
+  }
+  # Batches of rows, built at once by the cores; the progress bar moves
+  # after each one. Each batch starts new workers, so each worker gets at
+  # least 20 tables (about 2 s of COMBIN): smaller batches lose time
+  batch <- max(if (cores > 1) cores * 20 else 1, ceiling(total / 100))
+  built <- vector("list", total)
+  for (first in seq(1, total, by = batch)) {
+    if (!is.null(progress)) progress(first - 1, total)
+    rows <- first:min(total, first + batch - 1)
+    built[rows] <- if (cores > 1) mlt_parallel_lapply(rows, build_one, cores) else lapply(rows, build_one)
   }
   if (!is.null(progress)) progress(total, total)
   # bind_rows: rbind() of 15,000 tables takes seconds, bind_rows a fraction
   bind <- function(x) {
+    x <- Filter(Negate(is.null), x)
     if (length(x) == 0) return(NULL)
     out <- as.data.frame(dplyr::bind_rows(x))
     rownames(out) <- NULL
     out
   }
+  part <- function(name) lapply(built, `[[`, name)
   list(
-    summary = bind(summary_rows),
-    single = bind(single_rows),
-    abridged = bind(abridged_rows),
-    failed = bind(failed) %||% data.frame(Name = character(0), message = character(0)),
+    summary = bind(part("summary")),
+    single = bind(part("single")),
+    abridged = bind(part("abridged")),
+    failed = bind(part("failed")) %||% data.frame(Name = character(0), message = character(0)),
     params = list(method = method, family = family,
                   indicator = if (identical(method, "match")) indicator else NULL,
                   adult_indicator = if (identical(method, "combin")) adult_indicator else NULL,
