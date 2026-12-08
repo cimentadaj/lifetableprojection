@@ -642,3 +642,11 @@ test_that("the new validation messages have French and Spanish", {
   hits <- tr[tr$en %in% msgs, ]
   expect_true(all(nzchar(hits$fr) & nzchar(hits$es)))
 })
+
+test_that("the run reports progress for each group and gives the same estimates", {
+  two <- rbind(transform(panama, .id = 1L), transform(panama, .id = 2L, CD = round(CD * 1.2)))
+  done <- integer(0)
+  res <- run_childmort(two, date_obs = 1976, progress = function(d, total) done <<- c(done, d))
+  expect_equal(done, 1:2)
+  expect_equal(res$estimates, run_childmort(two, date_obs = 1976)$estimates)
+})

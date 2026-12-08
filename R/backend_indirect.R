@@ -53,20 +53,22 @@ with_mortindest_deps <- function(expr, extra = character(0)) {
 #' @param check Optional function called as `check(df)` before `fun`. It must
 #'   return the app's standard checks table (`check`, `message`, `pass`); a
 #'   group with any `"Fail"` row is skipped and its messages are reported.
+#' @param progress Optional function called as `progress(done, total)` after
+#'   each group, failed ones included, to show a progress bar.
 #' @return A list with one element per table returned by `fun` (rows bound
 #'   across successful groups, with `.id` as the first column and `.id_label`
 #'   as the last column when `data` has one; `NULL` when no group succeeded),
 #'   plus `group_errors`: a data frame with columns `.id` (character) and
 #'   `message`, one row per failed group.
 #' @noRd
-run_by_group <- function(data, fun, ..., check = NULL) {
+run_by_group <- function(data, fun, ..., check = NULL, progress = NULL) {
   if (!".id" %in% names(data)) {
     data$.id <- 1L
   }
   ids <- unique(data$.id)
 
   # Each element: list(.id, tables, failure). `failure` is NULL on success.
-  per_group <- lapply(ids, function(gid) {
+  estimate_one <- function(gid) {
     df <- data[data$.id == gid, , drop = FALSE]
     if (!is.null(check)) {
       checks <- check(df)
@@ -85,6 +87,11 @@ run_by_group <- function(data, fun, ..., check = NULL) {
     }, error = function(e) {
       list(.id = gid, tables = NULL, failure = conditionMessage(e))
     })
+  }
+  per_group <- lapply(seq_along(ids), function(i) {
+    out <- estimate_one(ids[i])
+    if (is.function(progress)) progress(i, length(ids))
+    out
   })
 
   ok <- Filter(function(r) is.null(r$failure), per_group)

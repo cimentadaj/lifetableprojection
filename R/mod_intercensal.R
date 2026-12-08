@@ -1096,20 +1096,23 @@ intercensal_module_server <- function(input, output, session) {
         return(list(error = i18n$t("HIV prevalence and ART coverage must be proportions between 0 and 1")))
       }
       result <- tryCatch(
-        run_intercensal(
-          data_full,
-          method = params$method,
-          family = params$family,
-          sex = params$sex,
-          date1 = params$date1,
-          date2 = params$date2,
-          ages_fit = params$ages_fit,
-          e0_accept = params$e0_accept,
-          ref_e0 = params$ref_e0,
-          q0 = params$q0,
-          q5 = params$q5,
-          hiv = params$hiv
-        ),
+        run_with_group_progress(data_full, i18n, function(progress) {
+          run_intercensal(
+            data_full,
+            method = params$method,
+            family = params$family,
+            sex = params$sex,
+            date1 = params$date1,
+            date2 = params$date2,
+            ages_fit = params$ages_fit,
+            e0_accept = params$e0_accept,
+            ref_e0 = params$ref_e0,
+            q0 = params$q0,
+            q5 = params$q5,
+            hiv = params$hiv,
+            progress = progress
+          )
+        }),
         error = function(e) {
           list(error = paste0(
             i18n$t("Estimation failed: "),

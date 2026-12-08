@@ -1149,15 +1149,18 @@ childmort_module_server <- function(input, output, session) {
         return(list(error = i18n$t("No data available")))
       }
       result <- tryCatch(
-        run_childmort(
-          data_full,
-          variant = params$variant,
-          mlt_model = params$mlt_model,
-          sex = params$sex,
-          year = params$year,
-          month = params$month,
-          mam = params$mam
-        ),
+        run_with_group_progress(data_full, i18n, function(progress) {
+          run_childmort(
+            data_full,
+            variant = params$variant,
+            mlt_model = params$mlt_model,
+            sex = params$sex,
+            year = params$year,
+            month = params$month,
+            mam = params$mam,
+            progress = progress
+          )
+        }),
         error = function(e) {
           list(error = paste0(
             i18n$t("Estimation failed: "),

@@ -1389,26 +1389,29 @@ orphanhood_module_server <- function(input, output, session) {
         return(list(error = paste(vapply(problems, i18n$t, character(1)), collapse = "; ")))
       }
       result <- tryCatch(
-        run_orphanhood(
-          data_full,
-          maternal = params$maternal,
-          method = params$method,
-          family = params$family,
-          std_e0 = params$std_e0,
-          standard = params$standard,
-          mac = params$mac,
-          date_obs = params$date_obs,
-          date1 = params$date1,
-          date2 = params$date2,
-          hiv_vert_transm = params$hiv_vert_transm,
-          hiv_fert_ratio = params$hiv_fert_ratio,
-          hiv_prop_partner = params$hiv_prop_partner,
-          std_q5 = params$std_q5,
-          hiv_series = params$hiv_series,
-          hiv_period = params$hiv_period,
-          spectrum = params$spectrum,
-          fit = params$fit %||% "brass"
-        ),
+        run_with_group_progress(data_full, i18n, function(progress) {
+          run_orphanhood(
+            data_full,
+            maternal = params$maternal,
+            method = params$method,
+            family = params$family,
+            std_e0 = params$std_e0,
+            standard = params$standard,
+            mac = params$mac,
+            date_obs = params$date_obs,
+            date1 = params$date1,
+            date2 = params$date2,
+            hiv_vert_transm = params$hiv_vert_transm,
+            hiv_fert_ratio = params$hiv_fert_ratio,
+            hiv_prop_partner = params$hiv_prop_partner,
+            std_q5 = params$std_q5,
+            hiv_series = params$hiv_series,
+            hiv_period = params$hiv_period,
+            spectrum = params$spectrum,
+            fit = params$fit %||% "brass",
+            progress = progress
+          )
+        }),
         error = function(e) {
           list(error = paste0(
             i18n$t("Estimation failed: "),

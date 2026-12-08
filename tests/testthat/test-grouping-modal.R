@@ -114,3 +114,19 @@ test_that("grouping columns are checked against the age column, whatever its nam
   expect_null(upload_age_column(data.frame(x = 1)))
   expect_false(groups_identify_rows(transform(by_both, age_group = NULL)))
 })
+
+test_that("group dropdowns with many values can be searched", {
+  data <- data.frame(
+    District = rep(sprintf("District %02d", 1:20), each = 2),
+    Sex = rep(c("Female", "Male"), 20)
+  )
+  dropdowns <- shiny::isolate(setup_grouping_dropdowns(
+    shiny::reactive(c("District", "Sex")), shiny::reactive(data)
+  )())
+  classes <- vapply(dropdowns, function(d) {
+    html <- as.character(d)
+    regmatches(html, regexpr('class="ui [^"]*dropdown', html))
+  }, character(1))
+  expect_match(classes[1], "search selection")
+  expect_false(grepl("search", classes[2]))
+})

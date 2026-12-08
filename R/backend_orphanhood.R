@@ -999,6 +999,8 @@ orphanhood_estimate_group <- function(df,
 #'   standard. `"levels"`: for each age group, interpolate between the levels
 #'   of the model life table `family` (or of the Spectrum tables); no standard
 #'   level is used, and it cannot be combined with a custom `standard`.
+#' @param progress Optional function called as `progress(done, total)` after
+#'   each group, to show a progress bar.
 #' @return List with `estimates` (all groups, with `.id`), `lx` (fitted life
 #'   tables), `standard` (the standard life table used), `hiv_adjustment`
 #'   (Masquelier-Timaeus only), `group_errors` (data frame of `.id` and
@@ -1021,7 +1023,8 @@ run_orphanhood <- function(data,
                            hiv_series = NULL,
                            hiv_period = "midpoint",
                            spectrum = NULL,
-                           fit = "brass") {
+                           fit = "brass",
+                           progress = NULL) {
   if (!method %in% ORPHANHOOD_METHODS) {
     stop(sprintf(
       "Unknown two-census method '%s'. Choose one of: %s",
@@ -1119,7 +1122,8 @@ run_orphanhood <- function(data,
     spectrum = spectrum,
     fit = fit,
     family = if (levels && is.null(spectrum)) family else NULL,
-    check = check_orphanhood_group
+    check = check_orphanhood_group,
+    progress = progress
   )
   # Groups without any proportion for the chosen parent were dropped
   group_errors <- by_group[["group_errors"]]

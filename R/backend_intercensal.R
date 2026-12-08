@@ -651,6 +651,8 @@ intercensal_estimate_group <- function(df, method, family, sex, date1, date2,
 #'   columns.
 #' @param ages_fit,e0_accept,ref_e0,q0,q5,hiv See
 #'   [intercensal_estimate_group()].
+#' @param progress Optional function called as `progress(done, total)` after
+#'   each group, to show a progress bar.
 #' @return List with `summary`, `by_age`, `lt` and `notes` (all groups, with
 #'   `.id`), `group_errors` and `params`.
 #' @noRd
@@ -665,7 +667,8 @@ run_intercensal <- function(data,
                             ref_e0 = NULL,
                             q0 = NULL,
                             q5 = NULL,
-                            hiv = NULL) {
+                            hiv = NULL,
+                            progress = NULL) {
   if (!method %in% names(INTERCENSAL_METHODS)) {
     stop(sprintf("method should be one of: %s", paste(names(INTERCENSAL_METHODS), collapse = ", ")))
   }
@@ -701,7 +704,8 @@ run_intercensal <- function(data,
     method = method, family = family, sex = sex,
     date1 = date1, date2 = date2, ages_fit = ages_fit, e0_accept = e0_accept,
     ref_e0 = ref_e0, q0 = q0, q5 = q5, hiv = hiv,
-    check = check_intercensal_group
+    check = check_intercensal_group,
+    progress = progress
   )
 
   list(

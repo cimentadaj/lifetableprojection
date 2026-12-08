@@ -1126,3 +1126,12 @@ test_that("a file with one parent refuses the other, and groups without it are r
   msgs <- c(unname(ORPHANHOOD_PARENT_MESSAGES), ORPHANHOOD_NO_PARENT_MESSAGE)
   expect_equal(setdiff(msgs, tr$en), character(0))
 })
+
+test_that("the run reports progress for each group and gives the same estimates", {
+  two <- rbind(transform(iraq, .id = 1L), transform(iraq, .id = 2L, NotOrphaned = NotOrphaned * 0.99))
+  done <- integer(0)
+  args <- list(two, family = "CD_West", fit = "levels", mac = 28.28, date_obs = 1997.79)
+  res <- do.call(run_orphanhood, c(args, progress = function(d, total) done <<- c(done, d)))
+  expect_equal(done, 1:2)
+  expect_equal(res$estimates, do.call(run_orphanhood, args)$estimates)
+})

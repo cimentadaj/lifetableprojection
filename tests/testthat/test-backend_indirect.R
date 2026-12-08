@@ -74,3 +74,32 @@ test_that("run_by_group output never partially matches an `error` element", {
   expect_null(res$error)
   expect_false(any(startsWith(names(res), "error")))
 })
+
+test_that("run_by_group reports progress once per group, failed groups included", {
+  three <- rbind(grouped, transform(grouped[1:3, ], .id = 3L, .id_label = "East", value = -1))
+  calls <- list()
+  res <- run_by_group(three, two_tables, progress = function(done, total) {
+    calls[[length(calls) + 1]] <<- c(done, total)
+  })
+  expect_equal(calls, list(c(1, 3), c(2, 3), c(3, 3)))
+  expect_equal(res$group_errors$.id, "3")
+  expect_equal(res[c("main", "extra")], run_by_group(three, two_tables)[c("main", "extra")])
+})
+
+test_that("run_with_group_progress shows a bar only for several groups", {
+  i18n <- list(t = function(x) x)
+  seen <- NULL
+  out <- run_with_group_progress(grouped[1:3, c("x", "value")], i18n, function(progress) {
+    seen <<- progress
+    "single"
+  })
+  expect_equal(out, "single")
+  expect_null(seen)
+  session <- shiny::MockShinySession$new()
+  out <- shiny::withReactiveDomain(session, run_with_group_progress(grouped, i18n, function(progress) {
+    progress(1, 2)
+    progress(2, 2)
+    "several"
+  }))
+  expect_equal(out, "several")
+})

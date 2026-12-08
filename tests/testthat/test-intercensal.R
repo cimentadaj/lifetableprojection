@@ -521,3 +521,12 @@ test_that("the ages for the fit come from the data, reset on new data, and keep 
   tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
   expect_true("Reset the ages" %in% tr$en)
 })
+
+test_that("the run reports progress for each group and gives the same summary", {
+  two <- rbind(transform(panama_ic, .id = 1L), transform(panama_ic, .id = 2L, Pop2 = round(Pop2 * 0.99)))
+  done <- integer(0)
+  res <- run_intercensal(two, date1 = panama_d1, date2 = panama_d2,
+                         progress = function(d, total) done <<- c(done, d))
+  expect_equal(done, 1:2)
+  expect_equal(res$summary, run_intercensal(two, date1 = panama_d1, date2 = panama_d2)$summary)
+})

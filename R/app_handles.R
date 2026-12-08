@@ -276,7 +276,9 @@ setup_grouping_dropdowns <- function(selected_grouping_vars, data_in, ns = funct
         inputId = ns(paste0("group_select_", var)),
         label = var,
         choices = unique_values,
-        selected = unique_values[1]
+        selected = unique_values[1],
+        # Many groups (districts, say): type part of a name to find one
+        type = if (length(unique_values) > 15) "fluid search selection" else "fluid selection"
       )
     })
   })

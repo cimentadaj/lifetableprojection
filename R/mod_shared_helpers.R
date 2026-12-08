@@ -34,6 +34,32 @@ send_file_input_labels <- function(session, i18n) {
   ))
 }
 
+#' Run a per-group estimation with a progress bar
+#'
+#' A run over many groups can take a minute (about 150 districts with some
+#' orphanhood methods). With more than one group a progress bar says how many
+#' groups are done; with a single group there is none.
+#'
+#' @param data Data frame to estimate, optionally with `.id`.
+#' @param i18n Translator object.
+#' @param run Function called as `run(progress)`, where `progress` is `NULL` or
+#'   a function `(done, total)` to pass on to the backend.
+#' @return The value returned by `run()`.
+#' @noRd
+run_with_group_progress <- function(data, i18n, run) {
+  n_groups <- if (".id" %in% names(data)) length(unique(data$.id)) else 1L
+  if (n_groups <= 1) {
+    return(run(NULL))
+  }
+  shiny::withProgress(message = i18n$t("Estimating the groups"), value = 0, {
+    run(function(done, total) {
+      shiny::setProgress(done / total, detail = sprintf(
+        i18n$t("%s of %s"), format(done, big.mark = ","), format(total, big.mark = ",")
+      ))
+    })
+  })
+}
+
 #' Create Shared Data Context
 #'
 #' Sets up the upload, validation, and grouping workflow reused across the new
@@ -305,7 +331,8 @@ create_shared_data_context <- function(module_id, input, output, session, i18n, 
               ns("group_id_select"),
               i18n$t("Group to view"),
               choices = choices,
-              selected = current
+              selected = current,
+              type = if (length(choices) > 15) "fluid search selection" else "fluid selection"
             )
           )
         ))

@@ -727,6 +727,8 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
 #' @param mam Mean age at maternity (Palloni-Heligman only).
 #' @param year,month Year and month (1 to 12) of observation; when given they
 #'   set `date_obs` (middle of the month, as in Mortpak).
+#' @param progress Optional function called as `progress(done, total)` after
+#'   each group, to show a progress bar.
 #' @return List with `estimates` (all groups, with `.id`), `mlt` (all groups),
 #'   `group_errors` (data frame of `.id` and `message`, zero rows when all groups
 #'   succeed) and `params`.
@@ -738,7 +740,8 @@ run_childmort <- function(data,
                           date_obs = NULL,
                           mam = 27,
                           year = NULL,
-                          month = NULL) {
+                          month = NULL,
+                          progress = NULL) {
   families <- childmort_families(variant)
   if (!mlt_model %in% c(families, "all")) {
     stop(sprintf(
@@ -760,7 +763,8 @@ run_childmort <- function(data,
     childmort_estimate_group,
     variant = variant, mlt_model = mlt_model, sex = sex,
     date_obs = date_obs, mam = mam,
-    check = check_childmort_group
+    check = check_childmort_group,
+    progress = progress
   )
 
   list(
