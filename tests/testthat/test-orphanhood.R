@@ -752,12 +752,12 @@ test_that("one census with Spectrum life tables matches MortIndEst", {
   expect_equal(nrow(res$group_errors), 0)
   expect_null(res$standard)
   expect_equal(res$params$standard_type, "spectrum")
-  direct <- with_mortindest_deps(MortIndEst::orphanhood_one(
+  direct <- with_mortindest_deps(with_spectrum_percentages(MortIndEst::orphanhood_one(
     prop_not_orphan = kenya_general$NotOrphaned, age = kenya_general$Age, mac = 26.75,
     maternal = TRUE, date = 1999.64, brass_logit = TRUE, brass_logit_e0 = 55,
     HIV_prev = kenya_general$HIVPrev, HIV_art = rep(0, 9), brass_logit_5q0 = rep(0.11, 9),
     verbose = FALSE
-  ), extra = ORPHANHOOD_SPECTRUM_PACKAGES)
+  )), extra = ORPHANHOOD_SPECTRUM_PACKAGES)
   expect_equal(res$estimates$q15_45, direct$adult_mort_index$q15_45)
   expect_equal(search(), before)
 
@@ -792,6 +792,72 @@ test_that("two censuses with Spectrum life tables: Timaeus and Preston-Chen", {
   series <- utils::read.csv(system.file("extdata", "orphanhood_sample_sa_hiv_series.csv", package = "lifetableprojection"))
   expect_error(run_orphanhood(sa, method = "masquelier_timaeus", hiv_series = series, spectrum = spec),
                "model life table or a custom standard")
+})
+
+test_that("the Spectrum life tables get HIV prevalence and ART in percent", {
+  skip_if_not_installed("rms")
+  ns <- asNamespace("MortIndEst")
+  original <- get("predictNQX", envir = ns)
+  model <- function(fun, hiv, art) {
+    unlist(with_mortindest_deps(
+      fun("female", cm = 0.08, am = 0.4, hiv = hiv, art = art, adult = "q45"),
+      extra = ORPHANHOOD_SPECTRUM_PACKAGES
+    ))
+  }
+  # The model is fitted on percentages: 0.05 and 5 give different tables.
+  # If MortIndEst starts converting itself, this fails and the app must stop.
+  expect_false(isTRUE(all.equal(model(original, 0.05, 0.1), model(original, 5, 10))))
+  converted <- with_spectrum_percentages(model(ns$predictNQX, 0.05, 0.1))
+  expect_equal(converted, model(original, 5, 10))
+  expect_identical(get("predictNQX", envir = ns), original)
+  expect_equal(with_spectrum_percentages(model(ns$predictNQX, 5, 10), active = FALSE),
+               model(original, 5, 10))
+  expect_error(with_spectrum_percentages(stop("inside")), "inside")
+  expect_identical(get("predictNQX", envir = ns), original)
+
+  # What the model receives from each Spectrum path
+  seen <- new.env()
+  recorder <- function(...) {
+    args <- list(...)
+    seen$hiv <- c(seen$hiv, args$hiv)
+    seen$art <- c(seen$art, args$art)
+    do.call(original, args)
+  }
+  utils::assignInNamespace("predictNQX", recorder, ns = "MortIndEst")
+  on.exit(utils::assignInNamespace("predictNQX", original, ns = "MortIndEst"), add = TRUE)
+  record <- function(...) {
+    rm(list = ls(seen), envir = seen)
+    res <- run_orphanhood(...)
+    expect_equal(nrow(res$group_errors), 0)
+    list(hiv = sort(unique(seen$hiv)), art = unique(seen$art))
+  }
+  one <- record(kenya_general, mac = 26.75, date_obs = 1999.64, std_e0 = 55,
+                spectrum = list(art = 0.2, q5 = 0.11))
+  expect_equal(one$hiv, sort(unique(kenya_general$HIVPrev)) * 100)
+  expect_equal(one$art, 20)
+  for (method in c("timaeus", "preston_chen")) {
+    two <- record(panama, method = method, mac = 27, date1 = 1977.5, date2 = 1980.36,
+                  spectrum = list(prev = 0.05, art = 0.1, q5 = 0.08))
+    expect_equal(two$hiv, 5)
+    expect_equal(two$art, 10)
+  }
+  utils::assignInNamespace("predictNQX", original, ns = "MortIndEst")
+
+  # The HIV adjustment of the proportions not orphaned still uses proportions:
+  # only the life tables change
+  direct <- function(convert) {
+    with_mortindest_deps(with_spectrum_percentages(MortIndEst::orphanhood_one(
+      prop_not_orphan = kenya_general$NotOrphaned, age = kenya_general$Age, mac = 26.75,
+      maternal = TRUE, date = 1999.64, brass_logit = TRUE, brass_logit_e0 = 55,
+      HIV_prev = kenya_general$HIVPrev, HIV_art = rep(0.2, 9), brass_logit_5q0 = rep(0.11, 9),
+      verbose = FALSE
+    ), active = convert), extra = ORPHANHOOD_SPECTRUM_PACKAGES)
+  }
+  in_percent <- direct(TRUE)
+  as_given <- direct(FALSE)
+  expect_equal(in_percent$lx_estimates$prop_not_orphan, as_given$lx_estimates$prop_not_orphan)
+  expect_lt(max(in_percent$lx_estimates$prop_not_orphan), 1)
+  expect_false(isTRUE(all.equal(in_percent$adult_mort_index$q15_45, as_given$adult_mort_index$q15_45)))
 })
 
 test_that("Spectrum inputs are checked", {

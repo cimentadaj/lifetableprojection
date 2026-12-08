@@ -70,6 +70,40 @@ ORPHANHOOD_STANDARD_AGES <- seq(15, 85, 5)
 #' @noRd
 ORPHANHOOD_SPECTRUM_PACKAGES <- c("rms", "DemoTools", "MortIndEst")
 
+#' Give MortIndEst's Spectrum model HIV prevalence and ART in percent
+#'
+#' MortIndEst's `predictNQX()` builds the Spectrum HIV life tables from a
+#' model fitted on HIV prevalence and ART coverage in percent, but
+#' `orphanhood_one()` and `orphanhood_two()` pass it the proportions they
+#' receive. They need those proportions too: the HIV adjustment of the
+#' proportions not orphaned uses them as proportions. So while `expr` runs,
+#' `predictNQX()` multiplies its `hiv` and `art` arguments by 100, and
+#' everything else still sees proportions. The original function is put back
+#' when `expr` finishes, also on error.
+#'
+#' @param expr Expression that calls MortIndEst's orphanhood functions.
+#' @param active `FALSE` to run `expr` unchanged.
+#' @return The value of `expr`.
+#' @noRd
+with_spectrum_percentages <- function(expr, active = TRUE) {
+  ns <- asNamespace("MortIndEst")
+  original <- get("predictNQX", envir = ns)
+  if (!active || isTRUE(attr(original, "percent_inputs"))) {
+    return(expr)
+  }
+  in_percent <- function(...) {
+    args <- list(...)
+    args$hiv <- args$hiv * 100
+    args$art <- args$art * 100
+    # Only the arguments given are passed on: predictNQX() tests missing(am)
+    do.call(original, args)
+  }
+  attr(in_percent, "percent_inputs") <- TRUE
+  utils::assignInNamespace("predictNQX", in_percent, ns = "MortIndEst")
+  on.exit(utils::assignInNamespace("predictNQX", original, ns = "MortIndEst"), add = TRUE)
+  expr
+}
+
 #' Series of the HIV table used by the Masquelier-Timaeus method
 #' @noRd
 ORPHANHOOD_HIV_SERIES <- c("HIVPrev", "ART", "PMTCT")
@@ -740,7 +774,10 @@ orphanhood_estimate_group <- function(df,
     # Rows with implausible values are flagged below, so the NaN warnings
     # they raise inside MortIndEst are not needed.
     res <- with_mortindest_deps(
-      suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_one, args))),
+      with_spectrum_percentages(
+        suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_one, args))),
+        active = !is.null(spectrum)
+      ),
       extra = if (is.null(spectrum)) character(0) else ORPHANHOOD_SPECTRUM_PACKAGES
     )
     index <- as.data.frame(res$adult_mort_index)
@@ -795,7 +832,10 @@ orphanhood_estimate_group <- function(df,
     # Rows with implausible values are flagged below, so the NaN warnings
     # they raise inside MortIndEst are not needed.
     res <- with_mortindest_deps(
-      suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_two, args))),
+      with_spectrum_percentages(
+        suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_two, args))),
+        active = !is.null(spectrum)
+      ),
       extra = if (is.null(spectrum)) character(0) else ORPHANHOOD_SPECTRUM_PACKAGES
     )
     index <- as.data.frame(res$adult_mort_index)
