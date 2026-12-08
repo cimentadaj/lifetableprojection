@@ -8,11 +8,14 @@
 #' estimate adult mortality (45q15 and 35q15) from the proportion of
 #' respondents whose mother or father is alive.
 #'
-#' Every run uses the one-parameter Brass logit fit against a standard life
-#' table that this file builds and passes as `mlt_data_input`: either a model
-#' life table of the chosen family and level, or a standard entered by the
-#' user. MortIndEst's built-in family lookup is not used because it always
-#' selects the male model life tables, also for maternal orphanhood.
+#' By default a run uses the one-parameter Brass logit fit against a standard
+#' life table that this file builds and passes as `mlt_data_input`: either a
+#' model life table of the chosen family and level, or a standard entered by
+#' the user. The other fit interpolates, for each age group, between the
+#' levels of a model life table family (`brass_logit = FALSE`). That needs
+#' MortIndEst's built-in family lookup, which always selects the male tables,
+#' also for maternal orphanhood, so for mothers the female tables are put in
+#' their place while it runs (`with_female_model_tables()`).
 #'
 #' @name orphanhood_backend
 #' @noRd
@@ -46,6 +49,23 @@ ORPHANHOOD_METHOD_LABELS <- c(
   preston_chen = "Preston-Chen",
   masquelier_timaeus = "Masquelier-Timaeus (HIV/AIDS)"
 )
+
+#' How the survival probabilities are fitted to a life table: the
+#' one-parameter Brass logit against a standard, or interpolation between the
+#' levels of a model life table family
+#' @noRd
+ORPHANHOOD_FITS <- c("brass", "levels")
+
+#' Display names of the fits
+#' @noRd
+ORPHANHOOD_FIT_LABELS <- c(
+  brass = "Brass logit with the standard",
+  levels = "Interpolate between model life table levels"
+)
+
+#' Refusal of the level interpolation with a custom standard
+#' @noRd
+ORPHANHOOD_LEVELS_CUSTOM_MESSAGE <- "Interpolating between model life table levels needs a model life table family or the Spectrum HIV life tables. Use the Brass logit with a custom standard."
 
 #' Messages with values (column names), as templates for translation
 #' @noRd
@@ -101,6 +121,33 @@ with_spectrum_percentages <- function(expr, active = TRUE) {
   attr(in_percent, "percent_inputs") <- TRUE
   utils::assignInNamespace("predictNQX", in_percent, ns = "MortIndEst")
   on.exit(utils::assignInNamespace("predictNQX", original, ns = "MortIndEst"), add = TRUE)
+  expr
+}
+
+#' Give MortIndEst's built-in family lookup the female model life tables
+#'
+#' `orphanhood_one()` and `orphanhood_two()` (Timaeus and Preston-Chen) filter
+#' `MortCast::MLTlookup` with `sex == ifelse(sex == "f", 2, 1)`, where `sex`
+#' is the column, so they always take the male tables. While `expr` runs, the
+#' lookup holds only the female tables, labelled as male, so mothers get
+#' female tables. The original lookup is put back when `expr` finishes, also
+#' on error. Not for Masquelier-Timaeus, which already selects the female
+#' tables.
+#'
+#' @param expr Expression that calls MortIndEst's orphanhood functions.
+#' @param active `FALSE` to run `expr` unchanged.
+#' @return The value of `expr`.
+#' @noRd
+with_female_model_tables <- function(expr, active = TRUE) {
+  if (!active) {
+    return(expr)
+  }
+  lazydata <- .getNamespaceInfo(asNamespace("MortCast"), "lazydata")
+  original <- get("MLTlookup", envir = lazydata)
+  female <- original[original$sex == 2, , drop = FALSE]
+  female$sex[] <- 1
+  assign("MLTlookup", female, envir = lazydata)
+  on.exit(assign("MLTlookup", original, envir = lazydata), add = TRUE)
   expr
 }
 
@@ -716,6 +763,10 @@ orphanhood_group_mac <- function(df, cols, fallback) {
 #'   Masquelier-Timaeus method: `"midpoint"` or `"average"`.
 #' @param spectrum `NULL`, or a list (`prev`, `art`, `q5`, `e0`) to use the
 #'   Spectrum HIV model life tables instead of `standard`.
+#' @param fit `"brass"` (one-parameter Brass logit against `standard` or the
+#'   Spectrum table at level `spectrum$e0`) or `"levels"` (interpolate between
+#'   the levels of `family`, or of the Spectrum tables).
+#' @param family Model life table family interpolated with `fit = "levels"`.
 #' @return List with `estimates` (one row per age group of respondents), `lx`
 #'   (fitted life tables) and, for Masquelier-Timaeus, `hiv_adjustment`.
 #' @noRd
@@ -732,12 +783,41 @@ orphanhood_estimate_group <- function(df,
                                       hiv_prop_partner = 1 / 2,
                                       hiv_series = NULL,
                                       hiv_period = "midpoint",
-                                      spectrum = NULL) {
+                                      spectrum = NULL,
+                                      fit = "brass",
+                                      family = NULL) {
   df <- df[order(orphanhood_num(df$Age)), , drop = FALSE]
   age <- orphanhood_num(df$Age)
   obs <- orphanhood_observations(df)
   std <- if (is.null(standard)) NULL else {
     data.frame(age = orphanhood_num(standard$age), lx = orphanhood_num(standard$lx))
+  }
+  levels <- identical(fit, "levels")
+  if (levels && is.null(spectrum) && is.null(family)) {
+    stop(ORPHANHOOD_LEVELS_CUSTOM_MESSAGE)
+  }
+  # The model life tables used without a standard (built-in lookup)
+  set_tables <- function(args) {
+    if (levels && is.null(spectrum)) {
+      args$mlt_family <- family
+    } else if (is.null(spectrum)) {
+      args$mlt_data_input <- std
+    }
+    args
+  }
+  call_mortindest <- function(fun, args, masquelier = FALSE) {
+    with_mortindest_deps(
+      with_spectrum_percentages(
+        with_female_model_tables(
+          # Rows with implausible values are flagged below, so the NaN
+          # warnings they raise inside MortIndEst are not needed.
+          suppressWarnings(suppressMessages(do.call(fun, args))),
+          active = levels && is.null(spectrum) && maternal && !masquelier
+        ),
+        active = !is.null(spectrum)
+      ),
+      extra = if (is.null(spectrum)) character(0) else ORPHANHOOD_SPECTRUM_PACKAGES
+    )
   }
 
   if (obs == 1) {
@@ -750,14 +830,14 @@ orphanhood_estimate_group <- function(df,
       maternal = maternal,
       mac = mac,
       date = date_obs,
-      brass_logit = TRUE,
+      brass_logit = !levels,
       HIV_vert_transm = hiv_vert_transm,
       HIV_fert_ratio = hiv_fert_ratio,
       HIV_prop_partner = hiv_prop_partner,
       verbose = FALSE
     )
+    args <- set_tables(args)
     if (is.null(spectrum)) {
-      args$mlt_data_input <- std
       args$HIV_prev_antenatal <- if (!is.null(hiv) && maternal) hiv
       args$HIV_prev <- if (!is.null(hiv) && !maternal) hiv
     } else {
@@ -771,15 +851,7 @@ orphanhood_estimate_group <- function(df,
       args$HIV_prev <- hiv
       args$HIV_art <- rep(spectrum$art, length(age))
     }
-    # Rows with implausible values are flagged below, so the NaN warnings
-    # they raise inside MortIndEst are not needed.
-    res <- with_mortindest_deps(
-      with_spectrum_percentages(
-        suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_one, args))),
-        active = !is.null(spectrum)
-      ),
-      extra = if (is.null(spectrum)) character(0) else ORPHANHOOD_SPECTRUM_PACKAGES
-    )
+    res <- call_mortindest(MortIndEst::orphanhood_one, args)
     index <- as.data.frame(res$adult_mort_index)
     ref_date <- index$time_location
   } else {
@@ -811,13 +883,12 @@ orphanhood_estimate_group <- function(df,
       method = method,
       mac1 = mac1,
       mac2 = mac2,
-      brass_logit = TRUE,
+      brass_logit = !levels,
       HIV_period_covariates = hiv_period,
       verbose = FALSE
     )
-    if (is.null(spectrum)) {
-      args$mlt_data_input <- std
-    } else {
+    args <- set_tables(args)
+    if (!is.null(spectrum)) {
       # Spectrum model life tables for the period between the observations
       args$brass_logit_e0 <- spectrum$e0
       args$HIV_prev <- spectrum$prev
@@ -829,15 +900,7 @@ orphanhood_estimate_group <- function(df,
       args$HIV_art <- orphanhood_hiv_series_input(hiv_series, "ART")
       args$HIV_pmtct <- orphanhood_hiv_series_input(hiv_series, "PMTCT")
     }
-    # Rows with implausible values are flagged below, so the NaN warnings
-    # they raise inside MortIndEst are not needed.
-    res <- with_mortindest_deps(
-      with_spectrum_percentages(
-        suppressWarnings(suppressMessages(do.call(MortIndEst::orphanhood_two, args))),
-        active = !is.null(spectrum)
-      ),
-      extra = if (is.null(spectrum)) character(0) else ORPHANHOOD_SPECTRUM_PACKAGES
-    )
+    res <- call_mortindest(MortIndEst::orphanhood_two, args, masquelier = masquelier)
     index <- as.data.frame(res$adult_mort_index)
     # Two-census estimates refer to the period between the observations
     ref_date <- rep((date1 + date2) / 2, nrow(index))
@@ -932,6 +995,10 @@ orphanhood_estimate_group <- function(df,
 #'   Spectrum HIV model life tables (Stover et al. 2012) instead of a standard.
 #'   With one observation the HIV prevalence by age group comes from the
 #'   HIVPrev column. The level is chosen by `std_e0`.
+#' @param fit `"brass"` (default): one-parameter Brass logit against the
+#'   standard. `"levels"`: for each age group, interpolate between the levels
+#'   of the model life table `family` (or of the Spectrum tables); no standard
+#'   level is used, and it cannot be combined with a custom `standard`.
 #' @return List with `estimates` (all groups, with `.id`), `lx` (fitted life
 #'   tables), `standard` (the standard life table used), `hiv_adjustment`
 #'   (Masquelier-Timaeus only), `group_errors` (data frame of `.id` and
@@ -953,7 +1020,8 @@ run_orphanhood <- function(data,
                            std_q5 = NULL,
                            hiv_series = NULL,
                            hiv_period = "midpoint",
-                           spectrum = NULL) {
+                           spectrum = NULL,
+                           fit = "brass") {
   if (!method %in% ORPHANHOOD_METHODS) {
     stop(sprintf(
       "Unknown two-census method '%s'. Choose one of: %s",
@@ -962,6 +1030,11 @@ run_orphanhood <- function(data,
   }
   maternal <- isTRUE(maternal)
   hiv_period <- match.arg(hiv_period, c("midpoint", "average"))
+  fit <- match.arg(fit, ORPHANHOOD_FITS)
+  levels <- identical(fit, "levels")
+  if (levels && !is.null(standard) && is.null(spectrum)) {
+    stop(ORPHANHOOD_LEVELS_CUSTOM_MESSAGE)
+  }
 
   if (!is.null(spectrum)) {
     problems <- check_orphanhood_spectrum(spectrum, two = FALSE)
@@ -976,6 +1049,16 @@ run_orphanhood <- function(data,
     )
     std <- NULL
     standard <- NULL
+  } else if (levels) {
+    # Each age group finds its own level of the family: no standard
+    if (!family %in% ORPHANHOOD_FAMILIES) {
+      stop(sprintf(
+        "Unknown model life table family '%s'. Choose one of: %s",
+        family, paste(ORPHANHOOD_FAMILIES, collapse = ", ")
+      ))
+    }
+    std <- NULL
+    std_q5 <- NULL
   } else if (is.null(standard)) {
     std_e0 <- if (is.null(std_q5)) {
       orphanhood_snap_e0(std_e0)
@@ -1034,6 +1117,8 @@ run_orphanhood <- function(data,
     hiv_series = if (masquelier) hiv_series else NULL,
     hiv_period = hiv_period,
     spectrum = spectrum,
+    fit = fit,
+    family = if (levels && is.null(spectrum)) family else NULL,
     check = check_orphanhood_group
   )
   # Groups without any proportion for the chosen parent were dropped
@@ -1057,9 +1142,10 @@ run_orphanhood <- function(data,
       maternal = maternal,
       method = if (obs == 2) method else NA_character_,
       standard_type = if (!is.null(spectrum)) "spectrum" else if (is.null(standard)) "model" else "custom",
+      fit = fit,
       family = if (is.null(standard) && is.null(spectrum)) family else NA_character_,
-      std_e0 = if (is.null(standard)) std_e0 else NA_real_,
-      std_q5 = if (is.null(standard) && !is.null(std_q5)) as.numeric(std_q5) else NA_real_,
+      std_e0 = if (is.null(standard) && !levels) std_e0 else NA_real_,
+      std_q5 = if (is.null(standard) && !levels && !is.null(std_q5)) as.numeric(std_q5) else NA_real_,
       spectrum_prev = if (!is.null(spectrum) && obs == 2) spectrum$prev else NA_real_,
       spectrum_art = if (!is.null(spectrum)) spectrum$art else NA_real_,
       spectrum_q5 = if (!is.null(spectrum)) spectrum$q5 else NA_real_,
@@ -1103,11 +1189,19 @@ orphanhood_settings_items <- function(params) {
       identical(params$method, "masquelier_timaeus")
     )
   }
+  levels <- identical(params$fit, "levels")
+  # A custom standard is always fitted with the Brass logit
+  fit_item <- item(
+    "Fitting method", unname(ORPHANHOOD_FIT_LABELS[if (levels) "levels" else "brass"]), TRUE
+  )
   if (identical(params$standard_type, "custom")) {
     items[[length(items) + 1]] <- item("Standard", "Custom standard", TRUE)
   } else if (identical(params$standard_type, "spectrum")) {
     items[[length(items) + 1]] <- item("Standard", "HIV model life tables (Spectrum)", TRUE)
-    items[[length(items) + 1]] <- item("Life expectancy at birth of the standard", format(params$std_e0))
+    items[[length(items) + 1]] <- fit_item
+    if (!levels) {
+      items[[length(items) + 1]] <- item("Life expectancy at birth of the standard", format(params$std_e0))
+    }
     if (!is.null(params$spectrum_prev) && !all(is.na(params$spectrum_prev))) {
       items[[length(items) + 1]] <- item("HIV prevalence among adults", format(params$spectrum_prev))
     }
@@ -1120,7 +1214,10 @@ orphanhood_settings_items <- function(params) {
       sprintf("e0 = %s (5q0 = %s)", format(params$std_e0), format(params$std_q5))
     }
     items[[length(items) + 1]] <- item("Standard", unname(ORPHANHOOD_FAMILY_LABELS[params$family]), TRUE)
-    items[[length(items) + 1]] <- item("Level of the standard", level)
+    items[[length(items) + 1]] <- fit_item
+    if (!levels) {
+      items[[length(items) + 1]] <- item("Level of the standard", level)
+    }
   }
   mac <- data_value(params$mac)
   items[[length(items) + 1]] <- item(
@@ -1161,7 +1258,7 @@ orphanhood_settings_items <- function(params) {
 #'
 #' @param params Parameters of the last run (`run_orphanhood()$params`).
 #' @param current List with the current control values: `parent`
-#'   (`"maternal"` / `"paternal"`), `method`, `standard_type`, `family`,
+#'   (`"maternal"` / `"paternal"`), `method`, `standard_type`, `fit`, `family`,
 #'   `std_level` (`"e0"` / `"q5"`), `std_e0`, `std_q5`, `mac`, `date_obs`,
 #'   `date1`, `date2`, `hiv_vert_transm`, `hiv_fert_ratio`, `hiv_prop_partner`,
 #'   `hiv_series`, `hiv_period`, `spectrum_prev`, `spectrum_art` and
@@ -1177,8 +1274,13 @@ orphanhood_settings_changed <- function(params, current) {
       !isTRUE(all.equal(as.numeric(old), as.numeric(new)))
   }
   two <- identical(as.integer(params$observations), 2L)
+  fit <- params$fit %||% "brass"
+  levels <- identical(fit, "levels")
   model <- identical(params$standard_type, "model")
   spectrum <- identical(params$standard_type, "spectrum")
+  # With the level interpolation, the level of the standard is not used
+  model_level <- model && !levels
+  spectrum_level <- spectrum && !levels
   parent <- if (isTRUE(params$maternal)) "maternal" else "paternal"
   by_q5 <- !is.null(params$std_q5) && !all(is.na(params$std_q5))
   level_now <- current$std_level
@@ -1197,11 +1299,12 @@ orphanhood_settings_changed <- function(params, current) {
   differs(parent, current$parent) ||
     (two && differs(params$method, current$method)) ||
     differs(params$standard_type, current$standard_type) ||
+    (!identical(params$standard_type, "custom") && differs(fit, current$fit)) ||
     (model && differs(params$family, current$family)) ||
-    (model && !is.null(level_now) && !identical(level_now, if (by_q5) "q5" else "e0")) ||
-    (model && !by_q5 && !identical(level_now, "q5") && differs_num(params$std_e0, e0_now)) ||
-    (model && by_q5 && !identical(level_now, "e0") && differs_num(params$std_q5, current$std_q5)) ||
-    (spectrum && differs_num(params$std_e0, e0_now)) ||
+    (model_level && !is.null(level_now) && !identical(level_now, if (by_q5) "q5" else "e0")) ||
+    (model_level && !by_q5 && !identical(level_now, "q5") && differs_num(params$std_e0, e0_now)) ||
+    (model_level && by_q5 && !identical(level_now, "e0") && differs_num(params$std_q5, current$std_q5)) ||
+    (spectrum_level && differs_num(params$std_e0, e0_now)) ||
     (spectrum && two && differs_num(params$spectrum_prev, current$spectrum_prev)) ||
     (spectrum && differs_num(params$spectrum_art, current$spectrum_art)) ||
     (spectrum && differs_num(params$spectrum_q5, current$spectrum_q5)) ||

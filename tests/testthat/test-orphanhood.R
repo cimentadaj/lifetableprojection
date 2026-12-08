@@ -342,9 +342,10 @@ test_that("a custom standard is checked before running", {
 test_that("settings summary lists what the run used", {
   one <- run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79, std_e0 = 62.5)$params
   items <- orphanhood_settings_items(one)
-  expect_equal(items$label, c("Parent", "Standard", "Level of the standard", "Mean age at childbearing", "Date of observation"))
-  expect_equal(items$value[1:3], c("Mother", "Coale-Demeny West", "e0 = 62.5"))
-  expect_equal(items$translate_value, c(TRUE, TRUE, FALSE, FALSE, FALSE))
+  expect_equal(items$label, c("Parent", "Standard", "Fitting method", "Level of the standard",
+                              "Mean age at childbearing", "Date of observation"))
+  expect_equal(items$value[1:4], c("Mother", "Coale-Demeny West", "Brass logit with the standard", "e0 = 62.5"))
+  expect_equal(items$translate_value, c(TRUE, TRUE, TRUE, FALSE, FALSE, FALSE))
 
   two <- run_orphanhood(panama, maternal = FALSE, method = "preston_chen", standard = iussp_standard,
                         mac = 33, date1 = 1977.5, date2 = 1980.36)$params
@@ -716,12 +717,127 @@ test_that("the level of the standard can come from 5q0", {
   res <- run_orphanhood(iraq, std_q5 = 0.08, std_e0 = 30, mac = 28.28, date_obs = 1997.79)
   expect_equal(res$params$std_e0, e0)
   expect_equal(res$params$std_q5, 0.08)
-  expect_match(orphanhood_settings_items(res$params)$value[3], "(5q0 = 0.08)", fixed = TRUE)
+  items <- orphanhood_settings_items(res$params)
+  expect_match(items$value[items$label == "Level of the standard"], "(5q0 = 0.08)", fixed = TRUE)
   now <- list(parent = "maternal", standard_type = "model", family = "CD_West",
               std_level = "q5", std_q5 = 0.08, mac = 28.28, date_obs = 1997.79)
   expect_false(orphanhood_settings_changed(res$params, now))
   expect_true(orphanhood_settings_changed(res$params, modifyList(now, list(std_q5 = 0.1))))
   expect_true(orphanhood_settings_changed(res$params, modifyList(now, list(std_level = "e0", std_e0 = e0))))
+})
+
+# Interpolation between model life table levels (MortIndEst's brass_logit = FALSE)
+
+# How far a fitted lx is from the closest mix of two levels of a family
+# (the interpolation mixes two levels of the same table, at every age)
+family_mix_error <- function(lx, ages, family, sex_code) {
+  mlt <- MortCast::MLTlookup
+  mlt <- mlt[mlt$type == family & mlt$sex == sex_code, ]
+  tables <- lapply(split(mlt, mlt$e0), function(t) t$lx[match(ages, t$age)] / 1e5)
+  best <- Inf
+  for (i in seq_along(tables)) {
+    for (j in seq_along(tables)) {
+      if (j <= i) next
+      a <- tables[[i]]
+      b <- tables[[j]]
+      w <- sum((lx - b) * (a - b)) / sum((a - b)^2)
+      best <- min(best, max(abs(lx - (b + w * (a - b)))))
+    }
+  }
+  best
+}
+
+expect_family_tables <- function(res, family, female) {
+  expect_equal(nrow(res$group_errors), 0)
+  for (age in unique(res$lx$Age)) {
+    t <- res$lx[res$lx$Age == age, ]
+    own <- family_mix_error(t$lx, t$age_mlt, family, if (female) 2 else 1)
+    other <- family_mix_error(t$lx, t$age_mlt, family, if (female) 1 else 2)
+    expect_lt(own, 1e-8)
+    expect_gt(other, 1e-3)
+  }
+}
+
+test_that("the level interpolation uses female tables for mothers and male tables for fathers", {
+  lookup <- MortCast::MLTlookup
+  mothers <- run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79, family = "CD_West", fit = "levels")
+  expect_family_tables(mothers, "CD_West", female = TRUE)
+  expect_null(mothers$standard)
+  fathers <- run_orphanhood(iraq, maternal = FALSE, mac = 33, date_obs = 1997.79,
+                            family = "UN_General", fit = "levels")
+  expect_family_tables(fathers, "UN_General", female = FALSE)
+  for (method in c("timaeus", "preston_chen")) {
+    two <- run_orphanhood(panama, method = method, mac = 27, date1 = 1977.5, date2 = 1980.36,
+                          family = "CD_South", fit = "levels")
+    expect_family_tables(two, "CD_South", female = TRUE)
+  }
+  # Masquelier-Timaeus selects the female tables itself
+  sa <- read_extdata("orphanhood_sample_sa.csv")
+  series <- read_extdata("orphanhood_sample_sa_hiv_series.csv")
+  masq <- run_orphanhood(sa, method = "masquelier_timaeus", hiv_series = series, fit = "levels")
+  expect_family_tables(masq, "CD_West", female = TRUE)
+  # The lookup is put back, also after an error
+  expect_identical(MortCast::MLTlookup, lookup)
+  expect_error(with_female_model_tables(stop("inside")), "inside")
+  expect_identical(MortCast::MLTlookup, lookup)
+  expect_true(all(with_female_model_tables(MortCast::MLTlookup$sex) == 1))
+
+  # It differs from the Brass logit, which is still the default
+  brass <- run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79, family = "CD_West")
+  expect_equal(brass$params$fit, "brass")
+  expect_false(isTRUE(all.equal(brass$estimates$q15_45, mothers$estimates$q15_45)))
+  # The Spectrum tables can be interpolated too
+  kenya_prev <- transform(kenya, HIVPrev = c(0.07, 0.08, 0.08, 0.07, 0.05, 0.03, 0.02, 0.01, 0.01))
+  spectrum <- run_orphanhood(kenya_prev, mac = 26.75, date_obs = 1999.64,
+                             spectrum = list(art = 0.2, q5 = 0.11), fit = "levels")
+  expect_equal(nrow(spectrum$group_errors), 0)
+  expect_true(any(spectrum$estimates$plausible))
+  # ... where the level of the standard plays no part
+  other_e0 <- run_orphanhood(kenya_prev, mac = 26.75, date_obs = 1999.64, std_e0 = 70,
+                             spectrum = list(art = 0.2, q5 = 0.11), fit = "levels")
+  expect_equal(other_e0$estimates$q15_45, spectrum$estimates$q15_45)
+  # The Spectrum levels span 45q15 from 0.1 to 0.9: an estimate below them is
+  # extrapolated, and one outside 0-1 is flagged rather than shown
+  spec_two <- run_orphanhood(panama, method = "timaeus", mac = 27, date1 = 1977.5, date2 = 1980.36,
+                             spectrum = list(prev = 0.05, art = 0.1, q5 = 0.08), fit = "levels")
+  expect_equal(nrow(spec_two$group_errors), 0)
+  bad <- spec_two$estimates$q15_45 <= 0 | spec_two$estimates$q15_45 >= 1
+  expect_false(any(spec_two$estimates$plausible[bad]))
+  # A custom standard has no levels
+  expect_error(run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79, standard = iussp_standard,
+                              fit = "levels"), "needs a model life table family", fixed = TRUE)
+})
+
+test_that("level interpolation settings, change detection and info text", {
+  p <- run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79, family = "CD_West", std_e0 = 70,
+                      fit = "levels")$params
+  expect_equal(p$fit, "levels")
+  expect_true(is.na(p$std_e0))
+  items <- orphanhood_settings_items(p)
+  expect_equal(items$value[items$label == "Fitting method"], "Interpolate between model life table levels")
+  expect_false("Level of the standard" %in% items$label)
+  expect_match(orphanhood_info_text(p), "interpolation between the two levels", fixed = TRUE)
+  brass_items <- orphanhood_settings_items(run_orphanhood(iraq, mac = 28.28, date_obs = 1997.79)$params)
+  expect_equal(brass_items$value[brass_items$label == "Fitting method"], "Brass logit with the standard")
+  expect_true("Level of the standard" %in% brass_items$label)
+
+  now <- list(parent = "maternal", standard_type = "model", fit = "levels", family = "CD_West",
+              mac = 28.28, date_obs = 1997.79)
+  expect_false(orphanhood_settings_changed(p, now))
+  expect_true(orphanhood_settings_changed(p, modifyList(now, list(fit = "brass"))))
+  expect_true(orphanhood_settings_changed(p, modifyList(now, list(family = "CD_North"))))
+  # The level of the standard is not used, so changing it changes nothing
+  expect_false(orphanhood_settings_changed(p, modifyList(now, list(std_level = "e0", std_e0 = 50))))
+
+  # The controls send no level of the standard with the interpolation
+  input <- list(parent = "maternal", standard_type = "model", fit = "levels", family = "CD_West",
+                std_level = "e0", std_e0 = 50, mac = 28, date_obs = 1997)
+  values <- orphanhood_control_values(input, iraq)
+  expect_equal(values$fit, "levels")
+  expect_null(values$std_e0)
+  expect_null(values$std_level)
+  custom <- orphanhood_control_values(modifyList(input, list(standard_type = "custom")), iraq)
+  expect_null(custom$fit)
 })
 
 test_that("a MAC per age group is used for every method", {

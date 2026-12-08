@@ -4524,6 +4524,41 @@
             "en": "%d tables, e.g. %s",
             "fr": "%d tables, par ex. %s",
             "es": "%d tablas, p. ej. %s"
+        },
+        {
+            "en": "Fitting method",
+            "fr": "Méthode d'ajustement",
+            "es": "Método de ajuste"
+        },
+        {
+            "en": "Brass logit with the standard",
+            "fr": "Logit de Brass avec le standard",
+            "es": "Logit de Brass con el estándar"
+        },
+        {
+            "en": "Interpolate between model life table levels",
+            "fr": "Interpoler entre les niveaux des tables types de mortalité",
+            "es": "Interpolar entre los niveles de las tablas modelo de mortalidad"
+        },
+        {
+            "en": "Each age group gets the level of the model life tables whose survivorship matches its estimate, interpolated between the two closest levels, so no level of the standard is needed.",
+            "fr": "Chaque groupe d'âges reçoit le niveau des tables types dont la survie correspond à son estimation, interpolé entre les deux niveaux les plus proches ; aucun niveau du standard n'est donc nécessaire.",
+            "es": "Cada grupo de edad recibe el nivel de las tablas modelo cuya supervivencia coincide con su estimación, interpolado entre los dos niveles más cercanos, por lo que no hace falta un nivel del estándar."
+        },
+        {
+            "en": "Female tables are used for mothers and male tables for fathers.",
+            "fr": "Les tables féminines sont utilisées pour les mères et les tables masculines pour les pères.",
+            "es": "Se usan tablas femeninas para las madres y masculinas para los padres."
+        },
+        {
+            "en": "By default each estimate is a one-parameter Brass logit transformation of the standard. Instead, each age group can take the level of the model life tables whose survivorship matches its estimate, interpolated between the two closest levels. This needs a model life table family or the Spectrum HIV life tables, not a standard you enter.",
+            "fr": "Par défaut, chaque estimation est une transformation logit de Brass à un paramètre du standard. Chaque groupe d'âges peut aussi prendre le niveau des tables types dont la survie correspond à son estimation, interpolé entre les deux niveaux les plus proches. Cela demande une famille de tables types ou les tables de mortalité VIH de Spectrum, pas un standard que vous saisissez.",
+            "es": "Por defecto, cada estimación es una transformación logit de Brass de un parámetro del estándar. También se puede dar a cada grupo de edad el nivel de las tablas modelo cuya supervivencia coincide con su estimación, interpolado entre los dos niveles más cercanos. Esto requiere una familia de tablas modelo o las tablas de mortalidad con VIH de Spectrum, no un estándar que usted introduce."
+        },
+        {
+            "en": "Interpolating between model life table levels needs a model life table family or the Spectrum HIV life tables. Use the Brass logit with a custom standard.",
+            "fr": "L'interpolation entre les niveaux des tables types demande une famille de tables types ou les tables de mortalité VIH de Spectrum. Utilisez le logit de Brass avec un standard personnalisé.",
+            "es": "La interpolación entre niveles de las tablas modelo requiere una familia de tablas modelo o las tablas de mortalidad con VIH de Spectrum. Use el logit de Brass con un estándar personalizado."
         }
     ]
 }

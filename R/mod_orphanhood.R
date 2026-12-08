@@ -260,7 +260,11 @@ orphanhood_info_text <- function(params, n_groups = NULL) {
       } else {
         "Description: Indirect estimation of adult mortality from the proportion of respondents with a living parent in one census or survey (Timaeus 1992, IUSSP Tools for Demographic Estimation), using MortIndEst::orphanhood_one()."
       },
-      if (identical(params$standard_type, "spectrum")) {
+      if (identical(params$fit, "levels") && identical(params$standard_type, "spectrum")) {
+        "Fitting: for each age group, interpolation between the levels of the life tables from the Spectrum HIV model (Stover et al. 2012), given HIV prevalence, ART coverage and 5q0."
+      } else if (identical(params$fit, "levels")) {
+        "Fitting: for each age group, interpolation between the two levels of the model life table family whose survivorship is closest to the estimate (female tables for mothers, male tables for fathers)."
+      } else if (identical(params$standard_type, "spectrum")) {
         "Fitting: one-parameter Brass logit against life tables from the Spectrum HIV model (Stover et al. 2012), given HIV prevalence, ART coverage and 5q0."
       } else {
         "Fitting: one-parameter Brass logit against the standard life table (orphanhood_standard.csv)."
@@ -326,17 +330,22 @@ orphanhood_control_values <- function(input, data, hiv_series = NULL) {
   model <- !identical(input$standard_type, "custom") && !spectrum
   by_q5 <- identical(input$std_level, "q5")
   masquelier <- obs == 2 && identical(input$method, "masquelier_timaeus")
+  # The level interpolation needs a model family or the Spectrum tables, and
+  # does not use the level of the standard
+  fit <- if (model || spectrum) input$fit %||% "brass" else NULL
+  levels <- identical(fit, "levels")
   list(
     parent = input$parent,
     method = if (obs == 2) input$method else NULL,
     standard_type = input$standard_type,
+    fit = fit,
     family = if (model) input$family else NULL,
-    std_level = if (model) input$std_level else NULL,
-    std_e0 = if ((model && !by_q5) || spectrum) input$std_e0 else NULL,
+    std_level = if (model && !levels) input$std_level else NULL,
+    std_e0 = if (((model && !by_q5) || spectrum) && !levels) input$std_e0 else NULL,
     spectrum_prev = if (spectrum && obs == 2) input$spectrum_prev else NULL,
     spectrum_art = if (spectrum) input$spectrum_art else NULL,
     spectrum_q5 = if (spectrum) input$spectrum_q5 else NULL,
-    std_q5 = if (model && by_q5) input$std_q5 else NULL,
+    std_q5 = if (model && by_q5 && !levels) input$std_q5 else NULL,
     hiv_series = if (masquelier) hiv_series else NULL,
     hiv_period = if (masquelier) input$hiv_period else NULL,
     mac = if (mac_from_data) NULL else input$mac,
@@ -477,6 +486,10 @@ orphanhood_module_server <- function(input, output, session) {
             shiny::div(class = "item", shiny::div(class = "content",
               shiny::div(class = "header", i18n$t("Standard life table")),
               shiny::div(class = "description", i18n$t("The survival probabilities are turned into a life table with a one-parameter Brass logit fit against a standard: a model life table of the chosen family, at a level set by e0 or by 5q0 (female tables for mothers, male tables for fathers); a standard you enter; or, where HIV is common, life tables from the Spectrum HIV model (Stover et al. 2012) given HIV prevalence, ART coverage and 5q0."))
+            )),
+            shiny::div(class = "item", shiny::div(class = "content",
+              shiny::div(class = "header", i18n$t("Fitting method")),
+              shiny::div(class = "description", i18n$t("By default each estimate is a one-parameter Brass logit transformation of the standard. Instead, each age group can take the level of the model life tables whose survivorship matches its estimate, interpolated between the two closest levels. This needs a model life table family or the Spectrum HIV life tables, not a standard you enter."))
             )),
             shiny::div(class = "item", shiny::div(class = "content",
               shiny::div(class = "header", i18n$t("HIV/AIDS adjustment")),
@@ -629,6 +642,23 @@ orphanhood_module_server <- function(input, output, session) {
         if (identical(input$standard_type, "custom")) {
           return(NULL)
         }
+        # Brass logit against one level, or interpolation between levels
+        fit_control <- shiny::tagList(
+          shiny.semantic::selectInput(
+            ns("fit"),
+            i18n$t("Fitting method"),
+            choices = stats::setNames(ORPHANHOOD_FITS, i18n$t(unname(ORPHANHOOD_FIT_LABELS[ORPHANHOOD_FITS]))),
+            selected = shiny::isolate(input$fit) %||% "brass"
+          ),
+          shiny::conditionalPanel(
+            condition = "input.fit == 'levels'",
+            ns = ns,
+            shiny::p(
+              class = "orphanhood-control-hint",
+              i18n$t("Each age group gets the level of the model life tables whose survivorship matches its estimate, interpolated between the two closest levels, so no level of the standard is needed.")
+            )
+          )
+        )
         if (identical(input$standard_type, "spectrum")) {
           two <- data_info()$obs == 2
           return(shiny::tagList(
@@ -640,11 +670,16 @@ orphanhood_module_server <- function(input, output, session) {
                 i18n$t("Life tables from the Spectrum HIV model (Stover et al. 2012), given the HIV prevalence by age group in the HIVPrev column of your data, and the ART coverage and 5q0 below.")
               }
             ),
-            shiny::numericInput(
-              ns("std_e0"),
-              i18n$t("Life expectancy at birth of the standard"),
-              value = shiny::isolate(input$std_e0) %||% 60,
-              min = 20, max = 100, step = 2.5
+            fit_control,
+            shiny::conditionalPanel(
+              condition = "input.fit != 'levels'",
+              ns = ns,
+              shiny::numericInput(
+                ns("std_e0"),
+                i18n$t("Life expectancy at birth of the standard"),
+                value = shiny::isolate(input$std_e0) %||% 60,
+                min = 20, max = 100, step = 2.5
+              )
             ),
             if (two) {
               shiny::numericInput(
@@ -675,42 +710,59 @@ orphanhood_module_server <- function(input, output, session) {
             choices = stats::setNames(ORPHANHOOD_FAMILIES, i18n$t(unname(ORPHANHOOD_FAMILY_LABELS[ORPHANHOOD_FAMILIES]))),
             selected = shiny::isolate(input$family) %||% "CD_West"
           ),
-          shiny.semantic::selectInput(
-            ns("std_level"),
-            i18n$t("Level of the standard"),
-            choices = stats::setNames(
-              c("e0", "q5"),
-              c(i18n$t("Life expectancy at birth (e0)"), i18n$t("Child mortality (5q0)"))
-            ),
-            selected = shiny::isolate(input$std_level) %||% "e0"
-          ),
+          fit_control,
           shiny::conditionalPanel(
-            condition = "input.std_level != 'q5'",
+            condition = "input.fit != 'levels'",
             ns = ns,
-            shiny::numericInput(
-              ns("std_e0"),
-              i18n$t("Life expectancy at birth of the standard"),
-              value = shiny::isolate(input$std_e0) %||% 60,
-              min = 20, max = 100, step = 2.5
+            shiny.semantic::selectInput(
+              ns("std_level"),
+              i18n$t("Level of the standard"),
+              choices = stats::setNames(
+                c("e0", "q5"),
+                c(i18n$t("Life expectancy at birth (e0)"), i18n$t("Child mortality (5q0)"))
+              ),
+              selected = shiny::isolate(input$std_level) %||% "e0"
+            ),
+            shiny::conditionalPanel(
+              condition = "input.std_level != 'q5'",
+              ns = ns,
+              shiny::numericInput(
+                ns("std_e0"),
+                i18n$t("Life expectancy at birth of the standard"),
+                value = shiny::isolate(input$std_e0) %||% 60,
+                min = 20, max = 100, step = 2.5
+              )
+            ),
+            shiny::conditionalPanel(
+              condition = "input.std_level == 'q5'",
+              ns = ns,
+              shiny::numericInput(
+                ns("std_q5"),
+                i18n$t("5q0 of the standard"),
+                value = shiny::isolate(input$std_q5) %||% 0.1,
+                min = 0.001, max = 0.5, step = 0.005
+              ),
+              shiny::p(
+                class = "orphanhood-control-hint",
+                i18n$t("The model life table level with the closest 5q0 is used.")
+              )
             )
           ),
           shiny::conditionalPanel(
-            condition = "input.std_level == 'q5'",
+            condition = "input.fit != 'levels'",
             ns = ns,
-            shiny::numericInput(
-              ns("std_q5"),
-              i18n$t("5q0 of the standard"),
-              value = shiny::isolate(input$std_q5) %||% 0.1,
-              min = 0.001, max = 0.5, step = 0.005
-            ),
             shiny::p(
               class = "orphanhood-control-hint",
-              i18n$t("The model life table level with the closest 5q0 is used.")
+              i18n$t("Female tables are used for mothers and male tables for fathers. The level is rounded to the nearest 2.5 years.")
             )
           ),
-          shiny::p(
-            class = "orphanhood-control-hint",
-            i18n$t("Female tables are used for mothers and male tables for fathers. The level is rounded to the nearest 2.5 years.")
+          shiny::conditionalPanel(
+            condition = "input.fit == 'levels'",
+            ns = ns,
+            shiny::p(
+              class = "orphanhood-control-hint",
+              i18n$t("Female tables are used for mothers and male tables for fathers.")
+            )
           )
         )
       })
@@ -1297,6 +1349,7 @@ orphanhood_module_server <- function(input, output, session) {
         spectrum = if (identical(values$standard_type, "spectrum")) {
           list(prev = values$spectrum_prev, art = values$spectrum_art, q5 = values$spectrum_q5)
         },
+        fit = values$fit %||% "brass",
         two_observations = !is.null(values$method)
       )
     },
@@ -1311,6 +1364,9 @@ orphanhood_module_server <- function(input, output, session) {
       problems <- character(0)
       if (!is.null(params$standard)) {
         problems <- check_orphanhood_standard(params$standard)
+        if (identical(params$fit, "levels")) {
+          problems <- c(problems, ORPHANHOOD_LEVELS_CUSTOM_MESSAGE)
+        }
       }
       if (!is.null(params$hiv_series)) {
         if (!isTRUE(params$maternal)) {
@@ -1350,7 +1406,8 @@ orphanhood_module_server <- function(input, output, session) {
           std_q5 = params$std_q5,
           hiv_series = params$hiv_series,
           hiv_period = params$hiv_period,
-          spectrum = params$spectrum
+          spectrum = params$spectrum,
+          fit = params$fit %||% "brass"
         ),
         error = function(e) {
           list(error = paste0(
