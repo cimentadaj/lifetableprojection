@@ -276,7 +276,9 @@ childmort_error_plot <- function(message, i18n) {
   plotly::plot_ly(x = 0, y = 0, type = "scatter", mode = "markers",
                   marker = list(size = 0, opacity = 0)) |>
     plotly::add_annotations(
-      text = paste0("<b>", i18n$t("Error"), ":</b><br><br>", message),
+      # Plotly does not wrap annotations: break long messages into lines
+      text = paste0("<b>", i18n$t("Error"), ":</b><br><br>",
+                    paste(strwrap(message, width = 70), collapse = "<br>")),
       x = 0.5, y = 0.5,
       xref = "paper", yref = "paper",
       showarrow = FALSE,
@@ -324,7 +326,9 @@ childmort_info_text <- function(params, n_groups = NULL) {
       sprintf("Multiplier variant: %s", variant_label),
       sprintf("Model life table family: %s", if (identical(params$mlt_model, "all")) "all families of the variant" else params$mlt_model),
       sprintf("Model life table sex: %s", if (is.null(params$sex)) "taken from the Sex column of the data" else params$sex),
-      if (is.null(params$sex) || identical(params$sex, "both")) "Both-sex model life tables use a sex ratio at birth of 1.04 males per female.",
+      if (childmort_uses_srb(params) && !is.null(params$srb)) {
+        sprintf("Sex ratio at birth: %s males per female (both-sex results combine the female and male model life tables with it)", format(params$srb))
+      },
       sprintf("Date of observation: %s", date_label),
       if (identical(params$variant, "palloni_helligman")) {
         sprintf("Mean age at childbearing: %s", params$mam)
@@ -354,8 +358,9 @@ childmort_info_text <- function(params, n_groups = NULL) {
 #' Control values that apply to a child mortality run on the given data
 #'
 #' The date controls are `NULL` when the data carry a Date column or Year and
-#' Month columns, the sex control when they carry a Sex column, and the mean
-#' age at maternity is `NULL` for Trussell, so the
+#' Month columns, the sex control when they carry a Sex column, the mean
+#' age at maternity is `NULL` for Trussell and the sex ratio at birth when
+#' there are no both-sex results, so the
 #' settings summary and the change warning use only what the run used.
 #'
 #' @param input Module input.
@@ -372,7 +377,8 @@ childmort_control_values <- function(input, data) {
     sex = if (has_sex) NULL else input$mlt_sex,
     year = if (has_date) NULL else input$date_year,
     month = if (has_date) NULL else input$date_month,
-    mam = if (identical(input$variant, "palloni_helligman")) input$mam else NULL
+    mam = if (identical(input$variant, "palloni_helligman")) input$mam else NULL,
+    srb = if (has_sex || identical(input$mlt_sex %||% "both", "both")) input$srb else NULL
   )
 }
 
@@ -492,7 +498,7 @@ childmort_module_server <- function(input, output, session) {
             shiny::tags$li(i18n$t("Each point on the chart is an estimate of q(x), the probability of dying before age x, placed at the date it refers to. Estimates from younger women refer to more recent dates.")),
             shiny::tags$li(i18n$t("The proportion of children dead drives the estimates; the multiplier variant and model life table family only adjust them slightly. The model life table sex does not change q(x), only the 1q0, 4q1, 5q0 and life expectancy derived from it.")),
             shiny::tags$li(i18n$t("1q0, 4q1, 5q0 and life expectancy at birth are those of the model life table with the same q(x). They put the estimates for different ages x on one scale, so you can read the trend over time.")),
-            shiny::tags$li(i18n$t("Both-sex model life tables use a sex ratio at birth of 1.04 males per female. With 'All families' every family of the multiplier variant is shown, to compare them.")),
+            shiny::tags$li(i18n$t("Both-sex results combine the female and male model life tables, weighted by the sex ratio at birth (1.05 male births per female birth unless you change it). With 'All families' every family of the multiplier variant is shown, to compare them.")),
             shiny::tags$li(i18n$t("Give less weight to estimates from women aged 15-19 and 20-24, which are often too high, and to those from women aged 45-49, which refer to distant dates and suffer from recall errors."))
           ),
           shiny::h4(i18n$t("References")),
@@ -631,6 +637,8 @@ childmort_module_server <- function(input, output, session) {
               )
             )
           },
+          # Sex ratio at birth only applies to both-sex results
+          shiny::uiOutput(ns("childmort_srb_ui")),
           if (has_date_col) {
             shiny::p(i18n$t("Date values will be taken from your data"))
           } else {
@@ -694,6 +702,35 @@ childmort_module_server <- function(input, output, session) {
         )
       })
       outputOptions(output, "childmort_mam_ui", suspendWhenHidden = FALSE)
+
+      # Sex ratio at birth: for both sexes, or when the data carry a Sex
+      # column (which can hold totals)
+      output$childmort_srb_ui <- shiny::renderUI({
+        if (!is.null(session$userData$language_version)) {
+          session$userData$language_version()
+        }
+        df <- shared$data()
+        has_sex_col <- !is.null(df) && "Sex" %in% names(prepare_childmort_input(df))
+        if (!has_sex_col && !identical(input$mlt_sex %||% "both", "both")) {
+          return(NULL)
+        }
+        shiny::tagList(
+          shiny::numericInput(
+            ns("srb"),
+            i18n$t("Sex ratio at birth (male births per female birth)"),
+            value = shiny::isolate(input$srb) %||% CHILDMORT_SRB,
+            min = 0.9,
+            max = 1.2,
+            step = 0.01
+          ),
+          shiny::p(
+            class = "childmort-control-hint",
+            style = "font-size: 0.9em; color: #666; margin-top: 0.4em;",
+            i18n$t("Used for both-sex results only. Mortpak QFIVE uses 1.05.")
+          )
+        )
+      })
+      outputOptions(output, "childmort_srb_ui", suspendWhenHidden = FALSE)
 
       output$childmort_run_button <- shiny::renderUI({
         if (!is.null(session$userData$language_version)) {
@@ -1139,7 +1176,8 @@ childmort_module_server <- function(input, output, session) {
         sex = values$sex %||% "both",
         year = values$year,
         month = values$month,
-        mam = input$mam %||% 27
+        mam = input$mam %||% 27,
+        srb = values$srb %||% CHILDMORT_SRB
       )
     },
 
@@ -1158,6 +1196,7 @@ childmort_module_server <- function(input, output, session) {
             year = params$year,
             month = params$month,
             mam = params$mam,
+            srb = params$srb,
             progress = progress
           )
         }),

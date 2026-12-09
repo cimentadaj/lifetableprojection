@@ -42,8 +42,10 @@ test_that("Uganda 2024 census: the tabulation uploads as it is and gives the ref
     by_sex <- est$sex != "both" & !is.na(k)
     expect_gt(sum(by_sex), 147 * 2 * 6 - 1)
     expect_lt(max(diff[by_sex]), 1e-4, label = indicator)
-    # Both sexes differ more (sex ratio at birth of the both-sex tables)
-    expect_lt(max(diff[est$sex == "both" & !is.na(k)]), 2e-3, label = paste(indicator, "both"))
+    # Both sexes differ more (up to 7e-4): the reference combines the female
+    # and male tables in some other way. Not the sex ratio at birth: 1.04 and
+    # 1.05 give the same maximum differences
+    expect_lt(max(diff[est$sex == "both" & !is.na(k)]), 1e-3, label = paste(indicator, "both"))
   }
 })
 

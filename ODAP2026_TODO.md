@@ -142,11 +142,17 @@ pinned in `DESCRIPTION` so later MortIndEst changes can't break the deployed app
   Fixed during that pass:
   - PropDead above 1 also raised "Children dead cannot exceed children ever born";
   - "Results for" said "Date column of your data" when the data had Year and Month columns.
-- Still blocked on Ivan: a sex ratio at birth argument. MortIndEst's both-sex tables use 1.04; Patrick asks for a
-  user value that defaults to 1.05.
-- To report to Ivan: `childmort_brass()` calls ggplot2 and dplyr functions unqualified and reads the `modelLTx1_both`
-  and `mods.r` data without importing them. It only runs with MortIndEst and ggplot2 attached, which the app does
-  around each call with `with_mortindest_deps()`.
+- Sex ratio at birth (9 Dec 2026): MortIndEst added `srb` to `childmort_brass()` on 25 Nov (`2b7b814`, now
+  pinned). The app asks for it whenever results include both sexes, with 1.05 as the default (as requested, the
+  Mortpak QFIVE value; MortIndEst's default is 1.04). MortIndEst also changed how both sexes are built: the female
+  and male tables are now interpolated separately and then combined, where before one both-sex table (combined at
+  each level) was interpolated. Female and male results are unchanged; both-sex 1q0 moves by up to 5e-4 and comes closer to Mortpak
+  QFIVE (Panama 1976: 1q0 within 7e-5 instead of 5e-4; 4q1 and 5q0 within 1.5e-4 with Trussell, 5e-4 with
+  Palloni-Heligman). The ratio itself barely matters: 1.04 or 1.05 moves the results by less than 2e-5, so the
+  earlier guess that the gap came from 1.04 against 1.05 was wrong.
+- To report upstream: `childmort_brass()` at `2b7b814` still calls `aes()` without `ggplot2::`, and the NAMESPACE
+  imports only `%>%`, so it fails with "could not find function "aes"" unless ggplot2 is attached. The app uses its
+  own copy (`childmort_brass_fast()`), so only the tests call it, inside `with_mortindest_deps()`.
 
 **Why first:** smallest backend (148 lines, one census, no HIV or two-census logic), and it has a
 built-in check: the roxygen example must reproduce **UN Manual X Table 53 (Panama 1976)** to 4 decimal places.

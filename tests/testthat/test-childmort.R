@@ -230,6 +230,32 @@ test_that("the model life table sex changes 1q0 and e0 but not q(x)", {
   expect_equal(unique(both$sex), "both")
 })
 
+test_that("the sex ratio at birth changes only both-sex results", {
+  run <- function(sex, srb) run_childmort(panama, sex = sex, date_obs = 1976, srb = srb)$estimates
+  expect_equal(run_childmort(panama, date_obs = 1976)$params$srb, 1.05)
+  both <- run("both", 1.05)
+  more_boys <- run("both", 1.2)
+  expect_equal(more_boys$qx, both$qx)
+  expect_false(isTRUE(all.equal(more_boys$q0, both$q0)))
+  # More boys move both-sex infant mortality towards the male value
+  male <- run("male", 1.05)
+  expect_true(all(abs(more_boys$q0 - male$q0) < abs(both$q0 - male$q0)))
+  expect_equal(run("female", 1.2), run("female", 1.05))
+  for (bad in list(0, -1, 2, 105, NA, "a", NULL)) {
+    expect_error(run_childmort(panama, date_obs = 1976, srb = bad), "sex ratio at birth", fixed = TRUE)
+  }
+})
+
+test_that("long error messages are wrapped on the chart", {
+  msg <- paste("Estimation failed:", CHILDMORT_SRB_MESSAGE)
+  p <- plotly::plotly_build(childmort_error_plot(msg, usei18n_local()))
+  text <- p$x$layout$annotations[[1]]$text
+  lines <- strsplit(sub("^.*?<br><br>", "", text), "<br>", fixed = TRUE)[[1]]
+  expect_gt(length(lines), 1)
+  expect_true(all(nchar(lines) <= 70))
+  expect_equal(paste(lines, collapse = " "), msg)
+})
+
 test_that("Palloni-Heligman variant uses the mean age at maternity", {
   res <- run_childmort(panama, variant = "palloni_helligman", mlt_model = "Latin",
                        sex = "female", date_obs = 1976, mam = 27)
@@ -395,7 +421,9 @@ test_that("analysis info text documents the run parameters", {
   expect_match(txt, "Palloni-Heligman")
   expect_match(txt, "Mean age at childbearing: 28")
   expect_match(txt, "1976-07 (middle of the month, as in Mortpak", fixed = TRUE)
-  expect_match(txt, "sex ratio at birth of 1.04")
+  expect_match(txt, "Sex ratio at birth: 1.05 males per female")
+  expect_no_match(childmort_info_text(run_childmort(panama, sex = "female", date_obs = 1976)$params),
+                  "Sex ratio at birth")
   expect_match(txt, "q0, q1_4, q0_5")
   txt_all <- childmort_info_text(list(variant = "trussell", mlt_model = "all",
                                       sex = "male", date_obs = NULL, mam = NA), n_groups = 3)
@@ -417,10 +445,12 @@ test_that("settings summary lists what the run used", {
   ph <- run_childmort(transform(panama, Date = 1976), variant = "palloni_helligman",
                       mlt_model = "all", mam = 28.5)$params
   ph_items <- childmort_settings_items(ph)
-  expect_equal(ph_items$value, c("Palloni-Heligman", "All families", "Both sexes",
+  expect_equal(ph_items$label[4], "Sex ratio at birth")
+  expect_equal(ph_items$value, c("Palloni-Heligman", "All families", "Both sexes", "1.05",
                                  "Taken from your data", "28.5"))
-  expect_equal(ph_items$translate_value, c(FALSE, TRUE, TRUE, TRUE, FALSE))
-  expect_equal(childmort_settings_items(run_childmort(panama, date_obs = 1976.5)$params)$value[4], "1976.5")
+  expect_equal(ph_items$translate_value, c(FALSE, TRUE, TRUE, FALSE, TRUE, FALSE))
+  expect_equal(childmort_settings_items(run_childmort(panama, date_obs = 1976.5, srb = 1.06)$params)$value[4:5],
+               c("1.06", "1976.5"))
 })
 
 test_that("changed settings are detected only when they affect the run", {
@@ -435,6 +465,11 @@ test_that("changed settings are detected only when they affect the run", {
   expect_true(childmort_settings_changed(params, modifyList(same, list(variant = "palloni_helligman"))))
   # Mean age at maternity is ignored for Trussell
   expect_false(childmort_settings_changed(params, modifyList(same, list(mam = 31))))
+  # Sex ratio at birth: for both-sex results only
+  expect_false(childmort_settings_changed(params, modifyList(same, list(srb = 1.05))))
+  expect_true(childmort_settings_changed(params, modifyList(same, list(srb = 1.06))))
+  female <- run_childmort(panama, sex = "female", year = 1976, month = 7)$params
+  expect_false(childmort_settings_changed(female, modifyList(same, list(sex = "female", srb = 1.06))))
   # Controls being re-rendered (NULL) count as unchanged
   expect_false(childmort_settings_changed(params, list(variant = NULL, mlt_model = NULL)))
 
@@ -450,9 +485,15 @@ test_that("changed settings are detected only when they affect the run", {
 test_that("controls overridden by the data are not used", {
   input <- list(variant = "trussell", mlt_model = "West", mlt_sex = "both",
                 date_year = 2020, date_month = "3", mam = 29)
-  plain <- childmort_control_values(input, panama)
+  plain <- childmort_control_values(modifyList(input, list(srb = 1.06)), panama)
   expect_equal(c(plain$year, plain$month), c(2020, "3"))
   expect_null(plain$mam)
+  expect_equal(plain$srb, 1.06)
+  # Female or male only: no both-sex results, so no sex ratio at birth
+  expect_null(childmort_control_values(modifyList(input, list(mlt_sex = "male", srb = 1.06)), panama)$srb)
+  # A Sex column can hold totals
+  expect_equal(childmort_control_values(modifyList(input, list(mlt_sex = "male", srb = 1.06)),
+                                        transform(panama, Sex = "total"))$srb, 1.06)
   dated <- childmort_control_values(modifyList(input, list(variant = "palloni_helligman")),
                                     transform(panama, Year = 1976, Month = 7))
   expect_null(dated$year)
@@ -469,12 +510,14 @@ test_that("the estimates are those of MortIndEst::childmort_brass()", {
   )
   for (name in names(inputs)) {
     d <- inputs[[name]]
+    # A sex ratio at birth other than childmort_brass()'s default (1.04)
     ref <- with_mortindest_deps(suppressWarnings(suppressMessages(MortIndEst::childmort_brass(
-      CEB = d$CEB, CD = d$CD, W = d$W, date_obs = 1976.3, mam = 26.5
+      CEB = d$CEB, CD = d$CD, W = d$W, date_obs = 1976.3, mam = 26.5, srb = 1.07
     ))), extra = c("ggplot2", "MortIndEst"))
     for (variant in c("trussell", "palloni_helligman")) {
       for (sex in CHILDMORT_SEXES) {
-        fast <- childmort_brass_fast(d$CEB, d$CD, d$W, seq(15, 45, 5), variant, NULL, sex, 1976.3, 26.5)
+        fast <- childmort_brass_fast(d$CEB, d$CD, d$W, seq(15, 45, 5), variant, NULL, sex, 1976.3, 26.5,
+                                     srb = 1.07)
         keep <- function(x, by_sex = TRUE) {
           x <- as.data.frame(x)
           x <- x[x$variant == variant, , drop = FALSE]
@@ -487,27 +530,32 @@ test_that("the estimates are those of MortIndEst::childmort_brass()", {
         expect_equal(fast$table_output, keep(ref$table_output), tolerance = 1e-12, ignore_attr = TRUE, label = label)
         expect_equal(fast$mlts_interp, keep(ref$mlts_interp), tolerance = 1e-12, ignore_attr = TRUE, label = label)
         # Outside the model life tables (the nearest level is used) exactly
-        # when no level lies on each side of the estimate
-        mlt <- MortIndEst::modelLTx1_both
+        # when no level lies on each side of the estimate (both sexes: in the
+        # female or the male tables)
+        mlt <- DemoToolsData::modelLTx1
+        table_sexes <- if (sex == "both") c("female", "male") else sex
         inside <- vapply(seq_len(nrow(fast$qx_estimate)), function(i) {
-          ref_lx <- mlt$lx[mlt$family == fast$qx_estimate$mlt_model[i] & mlt$sex == sex &
-                             mlt$age == fast$qx_estimate$x[i]]
-          fast$qx_estimate$lx[i] >= min(ref_lx) && fast$qx_estimate$lx[i] <= max(ref_lx)
+          all(vapply(table_sexes, function(s) {
+            k <- mlt$family == fast$qx_estimate$mlt_model[i] & mlt$sex == s
+            ref_lx <- (mlt$lx1 / mlt$lx1[k & mlt$age == 0][1])[k & mlt$age == fast$qx_estimate$x[i]]
+            fast$qx_estimate$lx[i] >= min(ref_lx) && fast$qx_estimate$lx[i] <= max(ref_lx)
+          }, logical(1)))
         }, logical(1))
         expect_equal(fast$in_range, inside, label = label)
       }
     }
   }
   expect_true(any(!childmort_brass_fast(panama$CEB, round(panama$CEB * 0.6), panama$Women,
-                                        seq(15, 45, 5), "trussell", NULL, "male", 1976)$in_range))
+                                        seq(15, 45, 5), "trussell", NULL, "male", 1976,
+                                        srb = 1.05)$in_range))
   expect_error(childmort_brass_fast(replace(panama$CEB, 7, 0), panama$CD, panama$Women,
-                                    seq(15, 45, 5), "trussell", "West", "male", 1976),
+                                    seq(15, 45, 5), "trussell", "West", "male", 1976, srb = 1.05),
                "seven positive values")
 })
 
 # Mortpak QFIVE run (November 2026) on the Panama 1976
 # survey of UN Manual X (Table 49), by sex of the children: September 1976,
-# mean age at childbearing 27.5, sex ratio at birth 1.05
+# mean age at childbearing 27.5, sex ratio at birth 1.05 (the app's default)
 test_that("Panama 1976 by sex of the children reproduces Mortpak QFIVE", {
   df <- read_uploaded_file(test_path("fixtures", "childmort_panama_1976_by_sex.csv"))
   df$.id <- as.integer(factor(df$Sex, levels = c("total", "male", "female")))
@@ -528,12 +576,15 @@ test_that("Panama 1976 by sex of the children reproduces Mortpak QFIVE", {
     by_sex <- est$sex != "both"
     for (col in c("q0", "q1_4", "q0_5")) {
       expect_lt(max(abs(est[[col]] - m[[col]])[by_sex]), 5e-5, label = paste(variant, col))
-      # Both sexes differ more, probably because the both-sex tables use a sex
-      # ratio at birth of 1.04 where this Mortpak run used 1.05
-      expect_lt(max(abs(est[[col]] - m[[col]])[!by_sex]), 1e-3, label = paste(variant, col, "both"))
+      # Both sexes differ more: Mortpak combines the female and male tables
+      # in some other way. Not the sex ratio at birth: 1.04 instead of 1.05
+      # moves these by less than 2e-5. 1q0 is within 7e-5, 4q1 and 5q0 within
+      # 1.5e-4 (Trussell) and 5e-4 (Palloni-Heligman)
+      expect_lt(max(abs(est[[col]] - m[[col]])[!by_sex]), 5e-4, label = paste(variant, col, "both"))
     }
+    expect_lt(max(abs(est$q0 - m$q0)[!by_sex]), 1e-4)
     expect_lt(max(abs(est$e0 - m$e0)[by_sex]), 0.005)
-    expect_lt(max(abs(est$e0 - m$e0)[!by_sex]), 0.25)
+    expect_lt(max(abs(est$e0 - m$e0)[!by_sex]), 0.12)
   }
 })
 
@@ -634,7 +685,7 @@ test_that("an Excel upload of several sexes runs end to end", {
 
 test_that("the new validation messages have French and Spanish", {
   tr <- jsonlite::fromJSON(app_sys("extdata", "translation.json"))$translation
-  msgs <- c(CHILDMORT_SEX_MESSAGE,
+  msgs <- c(CHILDMORT_SEX_MESSAGE, CHILDMORT_SRB_MESSAGE,
             "Children surviving cannot exceed children ever born. Check that both refer to the same women",
             "A Year column needs a Month column. Or give the date as a decimal year (for example 2014.67) in a Date column",
             "Sex column of your data")

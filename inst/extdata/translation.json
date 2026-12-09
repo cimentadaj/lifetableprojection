@@ -3396,9 +3396,29 @@
             "es": "1q0, 4q1, 5q0 y la esperanza de vida al nacer son los de la tabla modelo con el mismo q(x). Ponen las estimaciones de las distintas edades x en una misma escala, para leer la tendencia en el tiempo."
         },
         {
-            "en": "Both-sex model life tables use a sex ratio at birth of 1.04 males per female. With 'All families' every family of the multiplier variant is shown, to compare them.",
-            "fr": "Les tables types pour les deux sexes utilisent un rapport de masculinité à la naissance de 1,04 garçon par fille. Avec 'Toutes les familles', chaque famille de la variante de multiplicateurs est affichée pour les comparer.",
-            "es": "Las tablas modelo de ambos sexos usan una razón de sexo al nacer de 1,04 varones por mujer. Con 'Todas las familias' se muestran todas las familias de la variante de multiplicadores, para compararlas."
+            "en": "Both-sex results combine the female and male model life tables, weighted by the sex ratio at birth (1.05 male births per female birth unless you change it). With 'All families' every family of the multiplier variant is shown, to compare them.",
+            "fr": "Les résultats pour les deux sexes combinent les tables types féminine et masculine, pondérées par le rapport de masculinité à la naissance (1,05 naissance masculine par naissance féminine, sauf si vous le modifiez). Avec 'Toutes les familles', chaque famille de la variante de multiplicateurs est affichée pour les comparer.",
+            "es": "Los resultados de ambos sexos combinan las tablas modelo femenina y masculina, ponderadas por la razón de sexo al nacer (1,05 nacimientos masculinos por cada nacimiento femenino, salvo que la cambie). Con 'Todas las familias' se muestran todas las familias de la variante de multiplicadores, para compararlas."
+        },
+        {
+            "en": "Sex ratio at birth",
+            "fr": "Rapport de masculinité à la naissance",
+            "es": "Razón de sexo al nacer"
+        },
+        {
+            "en": "Sex ratio at birth (male births per female birth)",
+            "fr": "Rapport de masculinité à la naissance (naissances masculines par naissance féminine)",
+            "es": "Razón de sexo al nacer (nacimientos masculinos por cada nacimiento femenino)"
+        },
+        {
+            "en": "Used for both-sex results only. Mortpak QFIVE uses 1.05.",
+            "fr": "Utilisé uniquement pour les résultats des deux sexes. Mortpak QFIVE utilise 1,05.",
+            "es": "Solo se usa para los resultados de ambos sexos. Mortpak QFIVE usa 1,05."
+        },
+        {
+            "en": "The sex ratio at birth must be the number of male births per female birth, between 0 and 2 (for example 1.05)",
+            "fr": "Le rapport de masculinité à la naissance doit être le nombre de naissances masculines par naissance féminine, entre 0 et 2 (par exemple 1,05)",
+            "es": "La razón de sexo al nacer debe ser el número de nacimientos masculinos por cada nacimiento femenino, entre 0 y 2 (por ejemplo 1,05)"
         },
         {
             "en": "Panama 1976: counts (UN Manual X)",

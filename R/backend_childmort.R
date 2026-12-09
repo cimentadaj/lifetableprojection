@@ -31,13 +31,22 @@ CHILDMORT_FAMILY_LABELS <- c(
   Far_East_Asian = "Far East Asian", General = "General"
 )
 
-#' Sexes of the model life tables (both sexes use a sex ratio at birth of 1.04)
+#' Sexes of the model life tables (both sexes combine the female and male
+#' tables, weighted by the sex ratio at birth)
 #' @noRd
 CHILDMORT_SEXES <- c("both", "female", "male")
 
 #' Display names of the sexes
 #' @noRd
 CHILDMORT_SEX_LABELS <- c(both = "Both sexes", female = "Female", male = "Male")
+
+#' Default sex ratio at birth (males per female), as in Mortpak QFIVE
+#' @noRd
+CHILDMORT_SRB <- 1.05
+
+#' Message when the sex ratio at birth is not usable
+#' @noRd
+CHILDMORT_SRB_MESSAGE <- "The sex ratio at birth must be the number of male births per female birth, between 0 and 2 (for example 1.05)"
 
 #' Childhood age (in years) estimated from each women's age group
 #' @noRd
@@ -512,12 +521,17 @@ childmort_coefficients <- function() {
   childmort_cache$coef
 }
 
-#' Model life tables of one family and sex, from MortIndEst
+#' Model life tables of one family and sex, as `MortIndEst::childmort_brass()`
+#' uses them
+#'
+#' `DemoToolsData::modelLTx1`, with `lx`, `dx` and `Lx` per newborn (radix 1),
+#' as in `childmort_brass()`.
 #'
 #' @param family Model life table family.
-#' @param sex `"female"`, `"male"` or `"both"`.
-#' @return Rows of `MortIndEst::modelLTx1_both` for that family and sex, in
-#'   their original order (`e0`, `age`, `mx1`, `qx1`, `lx`, `ex1`).
+#' @param sex `"female"` or `"male"` (both sexes combine the two after the
+#'   interpolation, see [childmort_brass_fast()]).
+#' @return Rows for that family and sex, in their original order (`e0`, `age`,
+#'   `mx1`, `qx1`, `lx`, `dx`, `Lx`, `ex1`).
 #' @noRd
 childmort_mlt_table <- function(family, sex) {
   if (is.null(childmort_cache$mlt)) {
@@ -525,9 +539,18 @@ childmort_mlt_table <- function(family, sex) {
   }
   key <- paste(family, sex, sep = "|")
   if (is.null(childmort_cache$mlt[[key]])) {
-    mlt <- MortIndEst::modelLTx1_both
-    childmort_cache$mlt[[key]] <- mlt[mlt$family == family & mlt$sex == sex,
-                                      c("e0", "age", "mx1", "qx1", "lx", "ex1")]
+    mlt <- DemoToolsData::modelLTx1
+    mlt <- mlt[mlt$family == family & mlt$sex == sex, , drop = FALSE]
+    mlt <- dplyr::mutate(
+      mlt,
+      lx = .data$lx1 / .data$lx1[.data$age == 0],
+      dx = .data$dx1 / .data$lx1[.data$age == 0],
+      Lx = .data$Lx1 / .data$lx1[.data$age == 0],
+      .by = c("source", "family", "sex", "e0")
+    )
+    childmort_cache$mlt[[key]] <- as.data.frame(
+      mlt[, c("e0", "age", "mx1", "qx1", "lx", "dx", "Lx", "ex1")]
+    )
   }
   childmort_cache$mlt[[key]]
 }
@@ -541,6 +564,9 @@ childmort_mlt_table <- function(family, sex) {
 #' this interpolates only the requested ones. The tests check that both give
 #' the same numbers.
 #'
+#' For both sexes, the female and male tables are interpolated separately and
+#' then combined, weighting the male table by the sex ratio at birth (`srb`).
+#'
 #' @param CEB,CD,W Children ever born, children dead and women (or `W = 1`
 #'   with averages per woman), for women aged 15-19 to 45-49.
 #' @param age Women's age groups, `seq(15, 45, 5)`.
@@ -549,14 +575,18 @@ childmort_mlt_table <- function(family, sex) {
 #' @param sex `"female"`, `"male"` or `"both"`.
 #' @param date_obs Decimal year of observation.
 #' @param mam Mean age at maternity (Palloni-Heligman).
+#' @param srb Sex ratio at birth (males per female), used for both sexes.
 #' @return List with `qx_estimate`, `table_output` and `mlts_interp` as
 #'   returned by `childmort_brass()`, and `in_range`, whether each row of
 #'   `qx_estimate` falls inside the model life tables (outside, the nearest
-#'   level is used).
+#'   level is used; for both sexes, inside both the female and male tables).
 #' @noRd
 childmort_brass_fast <- function(CEB, CD, W, age, variant, mlt_model = NULL, sex,
-                                 date_obs, mam = 27) {
+                                 date_obs, mam = 27, srb) {
   # Input checks of childmort_brass()
+  if (!is.numeric(srb) || length(srb) != 1 || !is.finite(srb) || srb <= 0) {
+    stop("srb must be a single positive finite number")
+  }
   if (length(CEB) != 7 || any(CEB <= 0)) stop("CEB must have seven positive values")
   if (!length(W) %in% c(1, 7) || any(W <= 0)) stop("W must have one or seven positive values")
   if (length(age) != 7 || any(age != seq(15, 45, 5))) stop("age must be seq(15, 45, 5), in that order")
@@ -589,9 +619,8 @@ childmort_brass_fast <- function(CEB, CD, W, age, variant, mlt_model = NULL, sex
 
   # Each estimate lies between two levels of its model life tables at age x:
   # the tables of those levels are blended linearly
-  interpolated <- lapply(seq_len(nrow(qx_estimate)), function(i) {
-    est <- qx_estimate[i, ]
-    tab <- childmort_mlt_table(est$mlt_model, sex)
+  interpolate <- function(est, tab_sex) {
+    tab <- childmort_mlt_table(est$mlt_model, tab_sex)
     at_x <- tab[tab$age == est$x, , drop = FALSE]
     distances <- at_x$lx - est$lx
     lower <- which(distances <= 0)
@@ -610,13 +639,42 @@ childmort_brass_fast <- function(CEB, CD, W, age, variant, mlt_model = NULL, sex
     hi <- tab[tab$e0 == levels[2], , drop = FALSE]
     blend <- function(col) lo[[col]] * (1 - w[1]) + hi[[col]] * w[1]
     list(
+      age_mlt = lo$age, mx = blend("mx1"), qx = blend("qx1"), lx = blend("lx"),
+      dx = blend("dx"), Lx = blend("Lx"), ex = blend("ex1"), in_range = in_range
+    )
+  }
+
+  interpolated <- lapply(seq_len(nrow(qx_estimate)), function(i) {
+    est <- qx_estimate[i, ]
+    if (identical(sex, "both")) {
+      # Female and male tables, combined per newborn with the male weighted
+      # by the sex ratio at birth, as childmort_brass() does (life expectancy
+      # weighted by the survivors of each sex)
+      f <- interpolate(est, "female")
+      m <- interpolate(est, "male")
+      wm <- c(1, srb)
+      combine <- function(col) (f[[col]] * wm[1] + m[[col]] * wm[2]) / sum(wm)
+      lx <- combine("lx")
+      dx <- combine("dx")
+      Lx <- combine("Lx")
+      surv_f <- f$lx * wm[1]
+      surv_m <- m$lx * wm[2]
+      tb <- list(
+        age_mlt = f$age_mlt, mx = dx / Lx, qx = dx / lx, lx = lx,
+        ex = (f$ex * surv_f + m$ex * surv_m) / (surv_f + surv_m),
+        in_range = f$in_range && m$in_range
+      )
+    } else {
+      tb <- interpolate(est, sex)
+    }
+    list(
       table = data.frame(
         mlt_model = est$mlt_model, variant = est$variant, age = est$age, sex = sex,
-        x = est$x, lx = est$lx, date_t = est$date_t, age_mlt = lo$age,
-        mx_mlt = blend("mx1"), qx_mlt = blend("qx1"), lx_mlt = blend("lx"), ex_mlt = blend("ex1"),
+        x = est$x, lx = est$lx, date_t = est$date_t, age_mlt = tb$age_mlt,
+        mx_mlt = tb$mx, qx_mlt = tb$qx, lx_mlt = tb$lx, ex_mlt = tb$ex,
         stringsAsFactors = FALSE
       ),
-      in_range = in_range
+      in_range = tb$in_range
     )
   })
 
@@ -650,10 +708,12 @@ childmort_brass_fast <- function(CEB, CD, W, age, variant, mlt_model = NULL, sex
 #' @param date_obs Decimal year of the census or survey, used when the data
 #'   carry no date columns.
 #' @param mam Mean age at maternity (Palloni-Heligman only).
+#' @param srb Sex ratio at birth (males per female), for both sexes.
 #' @return List with `estimates` (one row per women's age group and family)
 #'   and `mlt` (interpolated model life tables).
 #' @noRd
-childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam = 27) {
+childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam = 27,
+                                     srb = CHILDMORT_SRB) {
   df <- df[order(childmort_num(df$Age)), , drop = FALSE]
   date_obs <- childmort_group_date(df, date_obs)
   kids <- childmort_children(df)
@@ -672,7 +732,8 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
     mlt_model = if (identical(mlt_model, "all")) NULL else mlt_model,
     sex = sex,
     date_obs = date_obs,
-    mam = mam
+    mam = mam,
+    srb = srb
   )
 
   qx <- as.data.frame(res$qx_estimate)
@@ -725,6 +786,8 @@ childmort_estimate_group <- function(df, variant, mlt_model, sex, date_obs, mam 
 #' @param date_obs Decimal year of observation, used for groups without date
 #'   columns.
 #' @param mam Mean age at maternity (Palloni-Heligman only).
+#' @param srb Sex ratio at birth (males per female), used for both-sex results
+#'   (default 1.05, as in Mortpak QFIVE).
 #' @param year,month Year and month (1 to 12) of observation; when given they
 #'   set `date_obs` (middle of the month, as in Mortpak).
 #' @param progress Optional function called as `progress(done, total)` after
@@ -739,6 +802,7 @@ run_childmort <- function(data,
                           sex = "both",
                           date_obs = NULL,
                           mam = 27,
+                          srb = CHILDMORT_SRB,
                           year = NULL,
                           month = NULL,
                           progress = NULL) {
@@ -754,6 +818,10 @@ run_childmort <- function(data,
   if (!sex_from_data && !isTRUE(sex %in% CHILDMORT_SEXES)) {
     stop("sex should be 'both', 'female' or 'male'")
   }
+  srb <- suppressWarnings(as.numeric(srb))
+  if (length(srb) != 1 || !is.finite(srb) || srb <= 0 || srb >= 2) {
+    stop(CHILDMORT_SRB_MESSAGE)
+  }
   if (!is.null(year)) {
     date_obs <- childmort_decimal_date(year, month %||% 1)
   }
@@ -762,7 +830,7 @@ run_childmort <- function(data,
     data,
     childmort_estimate_group,
     variant = variant, mlt_model = mlt_model, sex = sex,
-    date_obs = date_obs, mam = mam,
+    date_obs = date_obs, mam = mam, srb = srb,
     check = check_childmort_group,
     progress = progress
   )
@@ -779,9 +847,21 @@ run_childmort <- function(data,
       date_obs = date_obs,
       year = year,
       month = if (is.null(year)) NULL else (month %||% 1),
-      mam = if (identical(variant, "palloni_helligman")) mam else NA
+      mam = if (identical(variant, "palloni_helligman")) mam else NA,
+      srb = srb
     )
   )
+}
+
+#' Does the sex ratio at birth apply to a run?
+#'
+#' Only both-sex results use it: when the model life table sex is both, or
+#' when each group takes its sex from a Sex column (which can hold totals).
+#'
+#' @param params Parameters of a run (`run_childmort()$params`).
+#' @noRd
+childmort_uses_srb <- function(params) {
+  is.null(params$sex) || identical(params$sex, "both")
 }
 
 #' Settings behind a child mortality run, for display
@@ -820,6 +900,14 @@ childmort_settings_items <- function(params) {
     translate_value = c(FALSE, TRUE, TRUE, is.null(params$year) && is.null(params$date_obs)),
     stringsAsFactors = FALSE
   )
+  if (childmort_uses_srb(params) && !is.null(params$srb)) {
+    # Right after the sex
+    items <- rbind(items[1:3, ], data.frame(
+      label = "Sex ratio at birth", value = format(params$srb),
+      translate_value = FALSE, stringsAsFactors = FALSE
+    ), items[4, ])
+    rownames(items) <- NULL
+  }
   if (pal) {
     items <- rbind(items, data.frame(
       label = "Mean age at childbearing", value = format(params$mam),
@@ -832,13 +920,14 @@ childmort_settings_items <- function(params) {
 #' Have the controls moved away from the settings of the last run?
 #'
 #' Only settings that affect the run are compared: the mean age at maternity
-#' only for Palloni-Heligman, and the date only when it came from the controls
+#' only for Palloni-Heligman, the sex ratio at birth only for both-sex
+#' results, and the date only when it came from the controls
 #' (not from date columns). A `NULL` control value (a control that is being
 #' re-rendered, e.g. after a language switch) counts as unchanged.
 #'
 #' @param params Parameters of the last run (`run_childmort()$params`).
 #' @param current List with the current `variant`, `mlt_model`, `sex`,
-#'   `year`, `month` (or `date_obs`) and `mam` control values.
+#'   `year`, `month` (or `date_obs`), `mam` and `srb` control values.
 #' @return `TRUE` when the shown results no longer match the controls.
 #' @noRd
 childmort_settings_changed <- function(params, current) {
@@ -857,6 +946,7 @@ childmort_settings_changed <- function(params, current) {
     differs(params$mlt_model, current$mlt_model) ||
     differs(params$sex, current$sex) ||
     (identical(params$variant, "palloni_helligman") && differs_num(params$mam, current$mam)) ||
+    (childmort_uses_srb(params) && differs_num(params$srb, current$srb)) ||
     date_changed
 }
 
