@@ -88,7 +88,8 @@ with_download_progress <- function(session, i18n, n_items, build) {
     if (is.null(done) || is.null(total) || total <= 0) {
       progress$set(detail = label)
     } else {
-      progress$set(value = done / total, detail = paste0(label, ": ", sprintf(
+      # "%s: %s" is translated so French gets its space before the colon
+      progress$set(value = done / total, detail = sprintf(suppressWarnings(i18n$t("%s: %s")), label, sprintf(
         i18n$t("%s of %s"), format(done, big.mark = ","), format(total, big.mark = ",")
       )))
     }

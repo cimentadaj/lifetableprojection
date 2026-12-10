@@ -4566,6 +4566,11 @@
             "es": "%s de %s"
         },
         {
+            "en": "%s: %s",
+            "fr": "%s : %s",
+            "es": "%s: %s"
+        },
+        {
             "en": "Estimating the groups",
             "fr": "Estimation des groupes",
             "es": "Estimando los grupos"
