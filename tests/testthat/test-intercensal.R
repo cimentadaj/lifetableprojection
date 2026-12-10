@@ -243,6 +243,77 @@ test_that("validation catches bad input", {
   expect_true(all(check_data_intercensal(loose)$pass == "Pass"))
 })
 
+# Japan females, 1960 and 1970 (the bundled sample), ages 0 to 85+
+japan_ic <- utils::read.csv(app_sys("extdata", "intercensal_sample_japan.csv"))
+
+# The data with ages from `open` added into one open age group
+ic_pool <- function(d, open) {
+  d$Pop1[d$Age == open] <- sum(d$Pop1[d$Age >= open])
+  d$Pop2[d$Age == open] <- sum(d$Pop2[d$Age >= open])
+  d[d$Age <= open, ]
+}
+
+test_that("ages 0 and 1-4 given apart are added into 0-4, for every method", {
+  apart <- japan_ic[c(1, seq_len(nrow(japan_ic))), ]
+  apart$Age[2] <- 1
+  apart$Pop1[1:2] <- c(japan_ic$Pop1[1] %/% 5, japan_ic$Pop1[1] - japan_ic$Pop1[1] %/% 5)
+  apart$Pop2[1:2] <- c(japan_ic$Pop2[1] %/% 5, japan_ic$Pop2[1] - japan_ic$Pop2[1] %/% 5)
+  apart <- apart[c(5, 2, 1, 3, 4, 6:nrow(apart)), ]
+  expect_true(all(check_data_intercensal(apart)$pass == "Pass"))
+  expect_equal(intercensal_age_groups(apart$Age), japan_ic$Age)
+  standard <- intercensal_standard_ages(apart)
+  expect_equal(standard[, c("Age", "Pop1", "Pop2")], japan_ic[, c("Age", "Pop1", "Pop2")], ignore_attr = TRUE)
+  expect_equal(attr(standard, "notes"), character(0))
+  for (method in names(INTERCENSAL_METHODS)) {
+    a <- run_intercensal(japan_ic, method = method)
+    b <- run_intercensal(apart, method = method)
+    expect_equal(b$summary, a$summary, label = method)
+    expect_equal(b$by_age, a$by_age, label = method)
+    expect_equal(b$notes, a$notes, label = method)
+  }
+  # Ages 1-4 without 0, or 0 twice, are still refused
+  expect_true("check age groups" %in% ic_failed(check_data_intercensal(apart[apart$Age != 0, ])))
+  expect_true("check age groups" %in% ic_failed(check_data_intercensal(rbind(apart, apart[apart$Age == 0, ]))))
+})
+
+test_that("no population at the oldest ages: those ages form the open age group, for every method", {
+  cases <- list(
+    # A zero in the first census only, the second only, and both
+    list(data = transform(japan_ic, Pop1 = replace(Pop1, Age == 80, 0)), open = 80),
+    list(data = transform(japan_ic, Pop2 = replace(Pop2, Age == 85, 0)), open = 80),
+    list(data = transform(japan_ic, Pop1 = replace(Pop1, Age == 85, 0), Pop2 = replace(Pop2, Age >= 80, 0)), open = 75)
+  )
+  for (case in cases) {
+    expect_true(all(check_data_intercensal(case$data)$pass == "Pass"), label = case$open)
+    note <- sprintf("Ages %s and over were added into one open age group, because some of them had no population in one of the censuses.", case$open)
+    expect_equal(attr(intercensal_standard_ages(case$data), "notes"), note)
+    for (method in names(INTERCENSAL_METHODS)) {
+      label <- paste(method, case$open)
+      got <- run_intercensal(case$data, method = method)
+      expected <- run_intercensal(ic_pool(case$data, case$open), method = method)
+      expect_equal(nrow(got$group_errors), nrow(expected$group_errors), label = label)
+      expect_equal(got$summary, expected$summary, label = label)
+      expect_equal(got$by_age, expected$by_age, label = label)
+      expect_true(note %in% got$notes$note, label = label)
+      expect_equal(max(got$by_age$Age), case$open, label = label)
+      expect_equal(utils::tail(got$by_age$age_label, 1), paste0(case$open, "+"), label = label)
+    }
+  }
+  # A zero below 75 (ages the fit uses by default) is still refused, with
+  # the reason, and the other groups still run
+  inside <- transform(japan_ic, Pop1 = replace(Pop1, Age %in% c(60, 85), 0))
+  failed <- check_data_intercensal(inside)
+  expect_equal(ic_failed(failed), "check populations")
+  expect_match(failed$message[failed$check == "check populations"], "below 75")
+  two <- rbind(transform(inside, .id = "a"), transform(japan_ic, .id = "b"))
+  res <- run_intercensal(two)
+  expect_equal(res$group_errors$.id, "a")
+  expect_equal(unique(res$summary$.id), "b")
+  # Groups with population at every age are unchanged
+  expect_equal(intercensal_standard_ages(japan_ic)[, c("Age", "Pop1", "Pop2")],
+               japan_ic[, c("Age", "Pop1", "Pop2")], ignore_attr = TRUE)
+})
+
 test_that("dates come from the columns, the controls or text, consistently", {
   from_text <- run_intercensal(transform(panama_ic, Date1 = "1960-12-11", Date2 = "1970-05-10"))
   from_controls <- ic_run()
@@ -391,7 +462,8 @@ test_that("validation messages, errors and notes are translated in French and Sp
     "The reference e0 must be between 20 and 100",
     "The accepted range of life expectancy must have a lower limit below the upper limit"
   )
-  notes <- unique(c(ic_run()$notes$note, ic_run(e0_accept = c(50, 60))$notes$note,
+  pooled <- run_intercensal(transform(japan_ic, Pop1 = replace(Pop1, Age == 85, 0)))$notes$note
+  notes <- unique(c(ic_run()$notes$note, ic_run(e0_accept = c(50, 60))$notes$note, pooled,
                     intercensal_message_notes(c("r-variable variant was applied for feeney method",
                                                 "value of e5 out of range, replaced by some of the limits. Review"))))
   messages <- unique(c(stats::na.omit(checks$message), errors, notes))

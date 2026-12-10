@@ -3616,9 +3616,9 @@
             "es": "Estimar la mortalidad adulta comparando la población de cada grupo de edad en un censo con la población diez (o n) años mayor en el censo siguiente."
         },
         {
-            "en": "Age (lower bound of five-year age groups starting at 0: 0, 5, 10, ...; the last group is open, e.g. 75 for 75+)",
-            "fr": "Age (limite inférieure des groupes d'âges quinquennaux à partir de 0 : 0, 5, 10, ... ; le dernier groupe est ouvert, p. ex. 75 pour 75+)",
-            "es": "Age (límite inferior de los grupos quinquenales de edad desde 0: 0, 5, 10, ...; el último grupo es abierto, p. ej. 75 para 75+)"
+            "en": "Age (lower bound of five-year age groups starting at 0: 0, 5, 10, ...; the last group is open, e.g. 75 for 75+). Ages 0 and 1-4 can be given apart (0, 1, 5, 10, ...): they are added into 0-4.",
+            "fr": "Age (limite inférieure des groupes d'âges quinquennaux à partir de 0 : 0, 5, 10, ... ; le dernier groupe est ouvert, p. ex. 75 pour 75+). Les âges 0 et 1-4 peuvent être donnés à part (0, 1, 5, 10, ...) : ils sont additionnés en 0-4.",
+            "es": "Age (límite inferior de los grupos quinquenales de edad desde 0: 0, 5, 10, ...; el último grupo es abierto, p. ej. 75 para 75+). Las edades 0 y 1-4 pueden darse por separado (0, 1, 5, 10, ...): se suman en 0-4."
         },
         {
             "en": "Pop1 and Pop2 (population of each age group in the first and second census)",
@@ -3931,14 +3931,14 @@
             "es": "Fecha del segundo censo"
         },
         {
-            "en": "Age must hold five-year groups starting at 0 (0, 5, 10, ...), each age once, with the last (open) group starting at 50 or above. With both sexes in one file, group the data by Sex.",
-            "fr": "Age doit contenir des groupes quinquennaux à partir de 0 (0, 5, 10, ...), chaque âge une seule fois, le dernier groupe (ouvert) commençant à 50 ans ou plus. Avec les deux sexes dans un même fichier, regroupez les données par Sex.",
-            "es": "Age debe contener grupos quinquenales desde 0 (0, 5, 10, ...), cada edad una sola vez, con el último grupo (abierto) empezando en 50 o más. Con ambos sexos en un mismo archivo, agrupe los datos por Sex."
+            "en": "Age must hold five-year groups starting at 0 (0, 5, 10, ..., or 0, 1, 5, 10, ... with ages 1-4 apart), each age once, with the last (open) group starting at 50 or above. With both sexes in one file, group the data by Sex.",
+            "fr": "Age doit contenir des groupes quinquennaux à partir de 0 (0, 5, 10, ..., ou 0, 1, 5, 10, ... avec les âges 1-4 à part), chaque âge une seule fois, le dernier groupe (ouvert) commençant à 50 ans ou plus. Avec les deux sexes dans un même fichier, regroupez les données par Sex.",
+            "es": "Age debe contener grupos quinquenales desde 0 (0, 5, 10, ..., o 0, 1, 5, 10, ... con las edades 1-4 aparte), cada edad una sola vez, con el último grupo (abierto) empezando en 50 o más. Con ambos sexos en un mismo archivo, agrupe los datos por Sex."
         },
         {
-            "en": "Pop1 and Pop2 must be greater than zero in every age group",
-            "fr": "Pop1 et Pop2 doivent être supérieurs à zéro dans chaque groupe d'âges",
-            "es": "Pop1 y Pop2 deben ser mayores que cero en cada grupo de edad"
+            "en": "Pop1 and Pop2 must be greater than zero in every age group below 75 (from age 75, age groups with no population are added into the open age group)",
+            "fr": "Pop1 et Pop2 doivent être supérieurs à zéro dans chaque groupe d'âges avant 75 ans (à partir de 75 ans, les groupes d'âges sans population sont ajoutés au groupe d'âges ouvert)",
+            "es": "Pop1 y Pop2 deben ser mayores que cero en cada grupo de edad antes de los 75 años (desde los 75 años, los grupos de edad sin población se suman al grupo de edad abierto)"
         },
         {
             "en": "Provide both Date1 and Date2, or neither and set the census dates in the analysis step",
@@ -4109,6 +4109,11 @@
             "en": "%s implied level(s) were outside the accepted range of life expectancy at birth and were set to its limits.",
             "fr": "%s niveau(x) impliqué(s) sortai(en)t de la plage acceptée d'espérance de vie à la naissance et ont été ramenés à ses limites.",
             "es": "%s nivel(es) implícito(s) quedaron fuera del rango aceptado de esperanza de vida al nacer y se ajustaron a sus límites."
+        },
+        {
+            "en": "Ages %s and over were added into one open age group, because some of them had no population in one of the censuses.",
+            "fr": "Les âges de %s ans et plus ont été regroupés en un seul groupe d'âges ouvert, car certains n'avaient pas de population dans l'un des recensements.",
+            "es": "Las edades de %s años y más se sumaron en un único grupo de edad abierto, porque algunas no tenían población en uno de los censos."
         },
         {
             "en": "Sex column of your data",

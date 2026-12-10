@@ -76,7 +76,8 @@ INTERCENSAL_MESSAGE_TEMPLATES <- c(
   "Survival ratios above 1 at ages %s: the second census counts more people than survived from the first (coverage errors or migration). The survival-ratio methods do not use these ages.",
   "The censuses are %s years apart. The first census was moved to %s, using the overall growth rate, so that the interval is a multiple of five years.",
   "The implied levels vary a lot across ages (coefficient of variation %s). Age misreporting or changes in coverage between the censuses are likely: review the chart and the ages used for the fit.",
-  "%s implied level(s) were outside the accepted range of life expectancy at birth and were set to its limits."
+  "%s implied level(s) were outside the accepted range of life expectancy at birth and were set to its limits.",
+  "Ages %s and over were added into one open age group, because some of them had no population in one of the censuses."
 )
 
 #' Translate a diagnostic note
@@ -135,6 +136,77 @@ prepare_intercensal_input <- function(data) {
     }
   }
   data
+}
+
+#' Youngest age from which age groups with no population are added into the
+#' open age group (above the default ages of the fit, 10 to 70)
+#' @noRd
+INTERCENSAL_MIN_POOLED_OPEN_AGE <- 75
+
+#' Five-year age groups of one group's data
+#'
+#' Two common shapes of census tabulations are turned into five-year groups:
+#' * ages 0 and 1-4 given apart (0, 1, 5, 10, ...) are added into 0-4;
+#' * small areas can have no population at the oldest ages in one census, which
+#'   gives no survival ratio. When that happens only from age
+#'   `INTERCENSAL_MIN_POOLED_OPEN_AGE` on, the ages from the first such age are
+#'   added into one open age group (and the note says so).
+#' Data that are not numeric, or that have no population at younger ages, are
+#' returned unchanged, for the checks to report.
+#'
+#' @param df Data for one group (standard column names).
+#' @return The data, sorted by age, with a `notes` attribute (character).
+#' @noRd
+intercensal_standard_ages <- function(df) {
+  notes <- character(0)
+  age <- intercensal_num(df$Age)
+  p1 <- intercensal_num(df$Pop1)
+  p2 <- intercensal_num(df$Pop2)
+  if (length(age) == 0 || anyNA(age) || anyNA(p1) || anyNA(p2)) {
+    attr(df, "notes") <- notes
+    return(df)
+  }
+  ord <- order(age)
+  df <- df[ord, , drop = FALSE]
+  age <- age[ord]
+  p1 <- p1[ord]
+  p2 <- p2[ord]
+  if (sum(age == 0) == 1 && sum(age == 1) == 1) {
+    p1[age == 0] <- p1[age == 0] + p1[age == 1]
+    p2[age == 0] <- p2[age == 0] + p2[age == 1]
+    keep <- age != 1
+    df <- df[keep, , drop = FALSE]
+    age <- age[keep]
+    p1 <- p1[keep]
+    p2 <- p2[keep]
+  }
+  zero <- age[p1 == 0 | p2 == 0]
+  if (length(zero) > 0 && !anyDuplicated(age) && all(p1 >= 0) && all(p2 >= 0)) {
+    open <- min(zero)
+    while (open %in% age && open >= INTERCENSAL_MIN_POOLED_OPEN_AGE &&
+           (sum(p1[age >= open]) == 0 || sum(p2[age >= open]) == 0)) {
+      open <- open - 5
+    }
+    if (open %in% age && open >= INTERCENSAL_MIN_POOLED_OPEN_AGE) {
+      p1[age == open] <- sum(p1[age >= open])
+      p2[age == open] <- sum(p2[age >= open])
+      keep <- age <= open
+      df <- df[keep, , drop = FALSE]
+      age <- age[keep]
+      p1 <- p1[keep]
+      p2 <- p2[keep]
+      notes <- sprintf(
+        "Ages %s and over were added into one open age group, because some of them had no population in one of the censuses.",
+        open
+      )
+    }
+  }
+  df$Age <- age
+  df$Pop1 <- p1
+  df$Pop2 <- p2
+  rownames(df) <- NULL
+  attr(df, "notes") <- notes
+  df
 }
 
 #' Decimal year of dates given as decimal years or as text
@@ -229,6 +301,12 @@ check_intercensal_group <- function(df) {
     paste0("Missing values in columns: ", paste(required[has_na], collapse = ", "))
   )
 
+  # Ages 0 and 1-4 given apart, and no population at the oldest ages, are
+  # handled before the checks (see intercensal_standard_ages())
+  if (!any(non_numeric) && !any(has_na)) {
+    vals <- lapply(intercensal_standard_ages(df)[required], intercensal_num)
+  }
+
   # Five-year groups from 0, each once (a file with both sexes that is not
   # grouped by Sex would repeat every age), the last one open
   age <- vals$Age
@@ -237,14 +315,14 @@ check_intercensal_group <- function(df) {
   rows[[length(rows) + 1]] <- intercensal_check_row(
     "check age groups",
     !ages_ok,
-    "Age must hold five-year groups starting at 0 (0, 5, 10, ...), each age once, with the last (open) group starting at 50 or above. With both sexes in one file, group the data by Sex."
+    "Age must hold five-year groups starting at 0 (0, 5, 10, ..., or 0, 1, 5, 10, ... with ages 1-4 apart), each age once, with the last (open) group starting at 50 or above. With both sexes in one file, group the data by Sex."
   )
 
   pops <- c(vals$Pop1, vals$Pop2)
   rows[[length(rows) + 1]] <- intercensal_check_row(
     "check populations",
     any(!is.na(pops) & pops <= 0),
-    "Pop1 and Pop2 must be greater than zero in every age group"
+    "Pop1 and Pop2 must be greater than zero in every age group below 75 (from age 75, age groups with no population are added into the open age group)"
   )
 
   # Optional dates: both columns, or neither (then set in the analysis step)
@@ -476,7 +554,8 @@ intercensal_estimate_group <- function(df, method, family, sex, date1, date2,
                                        e0_accept = INTERCENSAL_DEFAULT_E0_ACCEPT,
                                        ref_e0 = NULL, q0 = NULL, q5 = NULL,
                                        hiv = NULL) {
-  df <- df[order(intercensal_num(df$Age)), , drop = FALSE]
+  df <- intercensal_standard_ages(df)
+  age_notes <- attr(df, "notes")
   dates <- intercensal_group_dates(df, date1, date2)
   sex <- intercensal_group_sex(df, sex)
   age <- intercensal_num(df$Age)
@@ -603,6 +682,8 @@ intercensal_estimate_group <- function(df, method, family, sex, date1, date2,
   for (fam in families[failed]) {
     notes <- c(notes, sprintf("%s: %s", INTERCENSAL_FAMILY_LABELS[[fam]], results[[fam]]$error))
   }
+
+  notes <- c(age_notes, notes)
 
   # The first census is moved so that the interval is a multiple of five years
   interval <- dates[2] - dates[1]

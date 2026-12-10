@@ -293,6 +293,20 @@ intercensal_control_date <- function(year, month, day) {
 }
 
 
+#' Five-year age groups of the data
+#'
+#' Ages 0 and 1-4 given apart count as one group, 0-4, as the estimation
+#' adds them up (`intercensal_standard_ages()`).
+#'
+#' @param age Age column of the data.
+#' @return Sorted numeric vector.
+#' @noRd
+intercensal_age_groups <- function(age) {
+  ages <- sort(unique(stats::na.omit(intercensal_num(age))))
+  if (0 %in% ages) ages <- setdiff(ages, 1)
+  ages
+}
+
 #' Age groups that can be used for the fit
 #'
 #' Every age group of the data but the last (open) one.
@@ -440,7 +454,7 @@ intercensal_module_server <- function(input, output, session) {
         shiny::tagList(
           shiny::p(shiny::strong(i18n$t("Required columns:"))),
           shiny::tags$ul(
-            shiny::tags$li(i18n$t("Age (lower bound of five-year age groups starting at 0: 0, 5, 10, ...; the last group is open, e.g. 75 for 75+)")),
+            shiny::tags$li(i18n$t("Age (lower bound of five-year age groups starting at 0: 0, 5, 10, ...; the last group is open, e.g. 75 for 75+). Ages 0 and 1-4 can be given apart (0, 1, 5, 10, ...): they are added into 0-4.")),
             shiny::tags$li(i18n$t("Pop1 and Pop2 (population of each age group in the first and second census)"))
           ),
           shiny::p(shiny::strong(i18n$t("Optional columns:"))),
@@ -566,7 +580,7 @@ intercensal_module_server <- function(input, output, session) {
         prepared <- if (is.null(df)) data.frame() else prepare_intercensal_input(df)
         has_dates <- all(c("Date1", "Date2") %in% names(prepared))
         has_sex <- "Sex" %in% names(prepared)
-        ages <- sort(unique(intercensal_num(prepared$Age)))
+        ages <- intercensal_age_groups(prepared$Age)
         # Before any data is loaded there is nothing to choose from (and
         # paste0() on no ages would give one label for zero choices)
         if (length(ages) == 0) {
