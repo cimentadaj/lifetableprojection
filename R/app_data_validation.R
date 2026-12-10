@@ -132,17 +132,17 @@ displayValidationResults <- function(results, i18n) {
   }
 
   if (all(results$pass == "Pass")) {
-    shiny::wellPanel(
-      class = "success",
-      style = "text-align: center;",
-      i18n$t("✅ Everything is great, all checks passed!")
+    validation_message_ui(
+      "positive", "check circle", i18n$t("All checks passed"),
+      next_step = i18n$t("The data are ready to estimate: click Continue.")
     )
   } else {
     failed_checks <- results[results$pass != "Pass", ]
-    shiny::wellPanel(
-      class = "danger",
-      HTML(paste0(i18n$t("Check Failures:"), "<br>")),
-      HTML(paste("\u274C", i18n$t(toTitleCase(failed_checks$message)), collapse = "<br>"))
+    messages <- unique(vapply(toTitleCase(failed_checks$message), i18n$t, character(1), USE.NAMES = FALSE))
+    validation_message_ui(
+      "negative", "times circle", i18n$t("The data cannot be estimated yet"),
+      items = data.frame(message = messages, groups = NA_character_, stringsAsFactors = FALSE),
+      next_step = i18n$t("Correct the file and upload it again.")
     )
   }
 }

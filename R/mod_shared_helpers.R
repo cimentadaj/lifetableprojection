@@ -60,6 +60,73 @@ run_with_group_progress <- function(data, i18n, run) {
   })
 }
 
+#' Build a download with a progress bar
+#'
+#' Downloads of many groups (one chart per group, or results computed again
+#' for every group) take a while. With more than one item, a progress bar
+#' says "Preparing the download" and the step it is on, e.g. "Drawing the
+#' charts: 12 of 504". Shiny sends progress messages at once, so they reach
+#' the browser while the download handler runs.
+#'
+#' @param session Shiny session of the module.
+#' @param i18n Translator object.
+#' @param n_items Number of groups (or tables) in the download. With one or
+#'   none there is no bar.
+#' @param build Function called as `build(step)`. `step(label, done, total)`
+#'   updates the bar: `label` is a translated step name, and `done` of
+#'   `total` (both optional) how far that step is.
+#' @return The value returned by `build()`.
+#' @noRd
+with_download_progress <- function(session, i18n, n_items, build) {
+  if (is.null(n_items) || n_items <= 1) {
+    return(build(function(label, done = NULL, total = NULL) invisible(NULL)))
+  }
+  progress <- shiny::Progress$new(session, min = 0, max = 1)
+  on.exit(progress$close(), add = TRUE)
+  progress$set(value = 0, message = i18n$t("Preparing the download"))
+  build(function(label, done = NULL, total = NULL) {
+    if (is.null(done) || is.null(total) || total <= 0) {
+      progress$set(detail = label)
+    } else {
+      progress$set(value = done / total, detail = paste0(label, ": ", sprintf(
+        i18n$t("%s of %s"), format(done, big.mark = ","), format(total, big.mark = ",")
+      )))
+    }
+    invisible(NULL)
+  })
+}
+
+#' Compute every group again for a download, moving the progress bar
+#'
+#' Runs `fun` over the groups in about 20 chunks and moves the bar after
+#' each one. Uses `future.apply` when it is installed, as these downloads did
+#' before, so a parallel `future::plan()` still applies within each chunk.
+#'
+#' @param ids Group ids.
+#' @param fun Function of one group id.
+#' @param step Progress function from [with_download_progress()].
+#' @param label Translated step name.
+#' @param chunks Number of chunks.
+#' @return List of the results of `fun`, in the order of `ids`.
+#' @noRd
+map_groups_with_progress <- function(ids, fun, step, label, chunks = 20) {
+  if (length(ids) == 0) return(list())
+  parts <- split(ids, ceiling(seq_along(ids) / ceiling(length(ids) / chunks)))
+  use_future <- requireNamespace("future.apply", quietly = TRUE)
+  out <- list()
+  step(label, 0, length(ids))
+  for (part in parts) {
+    res <- if (use_future) {
+      future.apply::future_lapply(part, fun, future.seed = TRUE)
+    } else {
+      lapply(part, fun)
+    }
+    out <- c(out, res)
+    step(label, length(out), length(ids))
+  }
+  out
+}
+
 #' Create Shared Data Context
 #'
 #' Sets up the upload, validation, and grouping workflow reused across the new
@@ -265,9 +332,19 @@ create_shared_data_context <- function(module_id, input, output, session, i18n, 
     if (is.null(results) || all(results$pass == "Pass")) {
       return(NULL)
     }
+    tbl <- results[, intersect(c(".id", "check", "message", "pass"), names(results)), drop = FALSE]
+    if ("pass" %in% names(tbl)) {
+      tbl$pass <- sprintf(
+        '<span class="ui mini %s label">%s</span>',
+        ifelse(tbl$pass == "Pass", "green", "red"),
+        htmltools::htmlEscape(tbl$pass)
+      )
+    }
     DT::datatable(
-      results,
+      tbl,
       rownames = FALSE,
+      class = "compact stripe hover odap-check-table",
+      escape = setdiff(seq_along(tbl), which(names(tbl) == "pass")),
       options = list(
         pageLength = 5,
         searching = FALSE,
@@ -458,34 +535,78 @@ validation_group_labels <- function(shared) {
   stats::setNames(as.character(df$.id_label[first]), as.character(df$.id[first]))
 }
 
-#' One line per failed check message, naming the groups it affects
+#' Failed check messages and the groups each one affects
 #'
 #' @param results Validation results, optionally with `.id`.
 #' @param i18n Translator object.
 #' @param templates Message templates with `%s` (see [translate_messages()]).
 #' @param labels Group labels by group id (see [validation_group_labels()]).
+#' @return Data frame with one row per translated message: `message` and
+#'   `groups`, the groups it affects when the data have several groups (or
+#'   the number of groups and the first three), otherwise `NA`.
+#' @noRd
+validation_failure_items <- function(results, i18n, templates, labels = NULL) {
+  failed <- results[results$pass != "Pass", , drop = FALSE]
+  messages <- translate_messages(failed$message, i18n, templates)
+  several <- ".id" %in% names(results) && length(unique(results$.id)) > 1
+  if (!several) {
+    return(data.frame(message = unique(messages), groups = NA_character_, stringsAsFactors = FALSE))
+  }
+  ids <- as.character(failed$.id)
+  groups <- vapply(unique(messages), function(msg) {
+    hit <- unique(ids[messages == msg])
+    shown <- if (is.null(labels)) hit else ifelse(is.na(labels[hit]), hit, labels[hit])
+    if (length(hit) <= 3) {
+      paste(shown, collapse = "; ")
+    } else {
+      sprintf(i18n$t("%d groups, e.g. %s"), length(hit), paste(shown[1:3], collapse = "; "))
+    }
+  }, character(1), USE.NAMES = FALSE)
+  data.frame(message = unique(messages), groups = groups, stringsAsFactors = FALSE)
+}
+
+#' One line per failed check message, naming the groups it affects
+#'
+#' @inheritParams validation_failure_items
 #' @return Character vector: each translated message once, followed, when the
 #'   data have several groups, by the group (or the number of groups and the
 #'   first three).
 #' @noRd
 validation_failure_lines <- function(results, i18n, templates, labels = NULL) {
-  failed <- results[results$pass != "Pass", , drop = FALSE]
-  messages <- translate_messages(failed$message, i18n, templates)
-  several <- ".id" %in% names(results) && length(unique(results$.id)) > 1
-  if (!several) {
-    return(unique(messages))
+  items <- validation_failure_items(results, i18n, templates, labels)
+  ifelse(is.na(items$groups), items$message, sprintf("%s (%s)", items$message, items$groups))
+}
+
+#' Data check results as a Semantic UI message
+#'
+#' @param type `"positive"`, `"warning"` or `"negative"`.
+#' @param icon Semantic UI icon name.
+#' @param header Header text.
+#' @param items Optional output of [validation_failure_items()], shown as a
+#'   list.
+#' @param next_step Optional text under the list, saying what to do next.
+#' @return A `div` of class `ui message`.
+#' @noRd
+validation_message_ui <- function(type, icon, header, items = NULL, next_step = NULL) {
+  list_ui <- NULL
+  if (!is.null(items) && nrow(items) > 0) {
+    list_ui <- shiny::tags$ul(class = "list", lapply(seq_len(nrow(items)), function(i) {
+      shiny::tags$li(
+        items$message[i],
+        if (!is.na(items$groups[i])) shiny::tags$span(class = "odap-check-groups", items$groups[i])
+      )
+    }))
   }
-  ids <- as.character(failed$.id)
-  vapply(unique(messages), function(msg) {
-    hit <- unique(ids[messages == msg])
-    shown <- if (is.null(labels)) hit else ifelse(is.na(labels[hit]), hit, labels[hit])
-    where <- if (length(hit) <= 3) {
-      paste(shown, collapse = "; ")
-    } else {
-      sprintf(i18n$t("%d groups, e.g. %s"), length(hit), paste(shown[1:3], collapse = "; "))
-    }
-    sprintf("%s (%s)", msg, where)
-  }, character(1), USE.NAMES = FALSE)
+  shiny::div(
+    class = paste("ui", type, "icon message odap-check-message"),
+    shiny::tags$i(class = paste(icon, "icon")),
+    shiny::div(
+      class = "content",
+      shiny::div(class = "header", header),
+      list_ui,
+      if (!is.null(next_step)) shiny::div(class = "odap-check-next", next_step)
+    )
+  )
 }
 
 #' Validation results as a table in the selected language
@@ -550,27 +671,32 @@ render_translated_validation <- function(output, session, i18n, shared, template
     language_dep()
     results <- failures()
     if (is.null(results)) return(NULL)
-    if (all(results$pass == "Pass")) {
-      return(displayValidationResults(results, i18n))
-    }
-    lines <- validation_failure_lines(results, i18n, templates, validation_group_labels(shared))
     groups <- validation_groups(results)
-    if (!is.null(groups) && length(groups$passed) > 0) {
-      n_failed <- length(groups$failed)
-      n_total <- n_failed + length(groups$passed)
-      return(shiny::wellPanel(
-        class = "warning",
-        HTML(paste0(htmltools::htmlEscape(sprintf(
-          i18n$t("%d of %d groups cannot be estimated and will be skipped:"), n_failed, n_total
-        )), "<br>")),
-        HTML(paste("⚠️", htmltools::htmlEscape(lines), collapse = "<br>")),
-        HTML(paste0("<br>", htmltools::htmlEscape(i18n$t("The other groups can be estimated: click Continue."))))
+    n_groups <- if (is.null(groups)) 1L else length(groups$failed) + length(groups$passed)
+    if (all(results$pass == "Pass")) {
+      return(validation_message_ui(
+        "positive", "check circle", i18n$t("All checks passed"),
+        next_step = if (n_groups > 1) {
+          sprintf(i18n$t("%s groups are ready to estimate: click Continue."), format(n_groups, big.mark = ","))
+        } else {
+          i18n$t("The data are ready to estimate: click Continue.")
+        }
       ))
     }
-    shiny::wellPanel(
-      class = "danger",
-      HTML(paste0(i18n$t("Check Failures:"), "<br>")),
-      HTML(paste("❌", htmltools::htmlEscape(lines), collapse = "<br>"))
+    items <- validation_failure_items(results, i18n, templates, validation_group_labels(shared))
+    if (!is.null(groups) && length(groups$passed) > 0) {
+      return(validation_message_ui(
+        "warning", "exclamation triangle",
+        sprintf(i18n$t("%d of %d groups cannot be estimated and will be skipped:"),
+                length(groups$failed), n_groups),
+        items = items,
+        next_step = i18n$t("The other groups can be estimated: click Continue.")
+      ))
+    }
+    validation_message_ui(
+      "negative", "times circle", i18n$t("The data cannot be estimated yet"),
+      items = items,
+      next_step = i18n$t("Correct the file and upload it again.")
     )
   })
 
@@ -578,9 +704,22 @@ render_translated_validation <- function(output, session, i18n, shared, template
     language_dep()
     results <- failures()
     if (is.null(results) || all(results$pass == "Pass")) return(NULL)
+    tbl <- translated_validation_table(results, i18n, templates, validation_group_labels(shared))
+    # Check names start with a capital ("check populations" reads as a heading)
+    check_col <- which(names(tbl) == i18n$t("Check"))
+    tbl[[check_col]] <- paste0(toupper(substr(tbl[[check_col]], 1, 1)), substring(tbl[[check_col]], 2))
+    # The result as a coloured label; every other column stays escaped
+    result_col <- which(names(tbl) == i18n$t("Result"))
+    tbl[[result_col]] <- sprintf(
+      '<span class="ui mini %s label">%s</span>',
+      ifelse(tbl[[result_col]] == i18n$t("Pass"), "green", "red"),
+      htmltools::htmlEscape(tbl[[result_col]])
+    )
     DT::datatable(
-      translated_validation_table(results, i18n, templates, validation_group_labels(shared)),
+      tbl,
       rownames = FALSE,
+      class = "compact stripe hover odap-check-table",
+      escape = -result_col,
       options = list(
         pageLength = 5,
         searching = FALSE,

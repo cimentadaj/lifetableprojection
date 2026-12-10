@@ -561,9 +561,13 @@ heaping_module_server <- function(input, output, session) {
           } else {
             gid_values <- unique(df$.id)
             cat(sprintf("[HEAPING_MODULE] download -> aggregating %s groups\n", length(gid_values)))
-            pieces <- lapply(gid_values, function(gid) {
-              subset <- df[df$.id == gid, , drop = FALSE]
-              build_results(subset, gid)
+            pieces <- with_download_progress(session, i18n, length(gid_values), function(step) {
+              lapply(seq_along(gid_values), function(i) {
+                step(i18n$t("Estimating the groups"), i - 1, length(gid_values))
+                gid <- gid_values[i]
+                subset <- df[df$.id == gid, , drop = FALSE]
+                build_results(subset, gid)
+              })
             })
             pieces <- Filter(Negate(is.null), pieces)
             results <- if (length(pieces) > 0) do.call(rbind, pieces) else NULL

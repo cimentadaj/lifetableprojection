@@ -209,6 +209,9 @@ intercensal_standard_ages <- function(df) {
   df
 }
 
+# Decimal years of the date texts read so far (see intercensal_parse_date())
+INTERCENSAL_DATE_CACHE <- new.env(parent = emptyenv())
+
 #' Decimal year of dates given as decimal years or as text
 #'
 #' @param x Values: decimal years (e.g. 1960.94) or dates written
@@ -220,11 +223,19 @@ intercensal_parse_date <- function(x) {
   x <- trimws(as.character(x))
   out <- intercensal_num(x)
   text <- is.na(out) & !is.na(x) & nzchar(x)
-  out[text] <- vapply(x[text], function(v) {
+  # Each distinct date is read once and kept: a file repeats the same dates on
+  # every row of every group, and DemoTools::dec.date() takes about 5 ms a call
+  dates <- unique(x[text])
+  years <- vapply(dates, function(v) {
+    # Only texts shaped like dates are kept, so other text does not pile up
     if (!grepl("^[0-9]{4}[-/][0-9]{1,2}[-/][0-9]{1,2}$", v)) return(NA_real_)
+    if (!is.null(INTERCENSAL_DATE_CACHE[[v]])) return(INTERCENSAL_DATE_CACHE[[v]])
     d <- tryCatch(as.Date(gsub("/", "-", v), format = "%Y-%m-%d"), error = function(e) NA)
-    if (is.na(d)) NA_real_ else DemoTools::dec.date(d)
+    year <- if (is.na(d)) NA_real_ else DemoTools::dec.date(d)
+    INTERCENSAL_DATE_CACHE[[v]] <- year
+    year
   }, numeric(1))
+  out[text] <- unname(years[match(x[text], dates)])
   out
 }
 

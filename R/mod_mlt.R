@@ -661,12 +661,21 @@ mlt_module_server <- function(input, output, session) {
             utils::write.csv(tbl, f, row.names = FALSE)
             f
           }
+          # Thousands of tables take some seconds to write: show the steps
+          progress <- NULL
+          if (nrow(latest$summary) > 1) {
+            progress <- shiny::Progress$new(session, min = 0, max = 1)
+            on.exit(progress$close(), add = TRUE)
+            progress$set(value = 0, message = i18n$t("Preparing the download"),
+                         detail = i18n$t("Writing the tables"))
+          }
           files <- c(
             write(latest$summary, "mlt_summary.csv"),
             write(latest$single, "mlt_single_age.csv"),
             write(latest$abridged, "mlt_abridged.csv")
           )
           if (nrow(latest$failed) > 0) files <- c(files, write(latest$failed, "mlt_not_built.csv"))
+          if (!is.null(progress)) progress$set(value = 0.6, detail = i18n$t("Drawing the charts"))
           plot_file <- file.path(temp_dir, "mlt_plot.png")
           measure <- shiny::isolate(input$measure) %||% "nMx"
           # As on the screen: many tables give the chart of the chosen one
@@ -686,6 +695,7 @@ mlt_module_server <- function(input, output, session) {
           info_file <- file.path(temp_dir, "analysis_info.txt")
           writeLines(mlt_info_text(latest$params, nrow(latest$summary)), info_file)
           files <- c(files, plot_file, info_file)
+          if (!is.null(progress)) progress$set(value = 0.8, detail = i18n$t("Compressing the files"))
           zip::zip(zipfile = file, files = basename(files), root = temp_dir)
           unlink(temp_dir, recursive = TRUE)
         },

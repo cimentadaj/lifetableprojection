@@ -434,8 +434,11 @@ needs the T1 layer. Commits: `d95005c` (backend), `806214c` (module), `4a9f7fb` 
   is and grouped by district, period and sex: 584 groups, 3 refused at validation (zero population below 75),
   504 estimated, 77 failing in the estimation (21 with every survival ratio above 1, 56 with the level outside the
   e0 range). `tests/testthat/test-intercensal-uganda.R` runs it when `ODAP_UGANDA_DATA` is set.
-- The all-groups ZIP for those 504 groups takes about 90 s locally and is 77 MB (one 300 dpi plot per group). The
-  download handler has no progress bar while it builds the ZIP (see T11).
+- The all-groups ZIP for those 504 groups takes about 90 s locally (194 s on the server) and is 77 MB (one 300 dpi
+  plot per group). It now shows a progress bar (see T11).
+- Validation of that file took 28 s locally and 82 s on the server, with no feedback: every row's census dates
+  were read again. Each distinct date is now read once (`intercensal_parse_date()`): validation takes about 1 s
+  and the run about 35 s locally.
 
 ## T5: Translations
 FR/ES for every string added in T2–T4, reviewed in the UI in both languages.
@@ -586,6 +589,16 @@ Fixture `tests/testthat/fixtures/mortpak_mlt_reference.csv`, test in `test-mlt.R
 ## T11: Performance + user testing
 Profile bulk runs with many groups (parallel downloads already exist). Run a session with selected national counterparts
 and fix what they find.
+
+**Progress feedback (10 Dec 2026):**
+- Every all-groups download shows a progress bar with its stage (estimating the groups, writing the tables,
+  drawing the charts, compressing the files) and the count of groups done: heaping, smoothing, graduation,
+  old-age redistribution, model life tables, child mortality, orphanhood, intercensal survival. The life table
+  module and grouped runs ("Estimating the groups, n of N") already had one.
+- Shiny's progress bar and notifications are styled for this Semantic UI app (`inst/app/www/odap_feedback.css`):
+  a card at the top centre of the window with a visible bar. Without it they were a small grey box over the footer.
+- The data check results are a Semantic UI message (passed, some groups skipped, or failed) with the failed
+  checks as a list and the groups under each one, and the table shows Pass/Fail as coloured labels.
 
 ## T12: Deployment
 Update the release `Dockerfile` (it installs from GitHub, so MortIndEst and DemoToolsData must resolve) and

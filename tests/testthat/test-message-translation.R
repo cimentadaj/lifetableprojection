@@ -156,7 +156,7 @@ test_that("validation summary and table follow the selected language", {
     session$userData$language_version(1)
     session$flushReact()
     expect_match(output$validation_summary$html, "doit contenir des proportions", fixed = TRUE)
-    expect_match(output$validation_summary$html, "Échecs des contrôles", fixed = TRUE)
+    expect_match(output$validation_summary$html, "Les données ne peuvent pas encore être estimées", fixed = TRUE)
     # Rows are sent separately (server-side table); headers and pager are here
     table_json <- paste(as.character(output$validation_table), collapse = "")
     expect_match(table_json, "<th>Contrôle<", fixed = TRUE)

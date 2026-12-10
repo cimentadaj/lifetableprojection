@@ -884,9 +884,8 @@ smoothing_module_server <- function(input, output, session) {
         # Run smoothing in parallel for all groups
         message(sprintf("[SMOOTHING_DOWNLOAD] Processing %d groups in parallel...", length(all_ids)))
 
-        # Use future.apply if available, otherwise lapply
-        if (requireNamespace("future.apply", quietly = TRUE)) {
-          results <- future.apply::future_lapply(all_ids, function(gid) {
+        with_download_progress(session, i18n, length(all_ids), function(step) {
+          results <- map_groups_with_progress(all_ids, function(gid) {
             data_subset <- df[df$.id == gid, , drop = FALSE]
 
             tryCatch({
@@ -905,170 +904,152 @@ smoothing_module_server <- function(input, output, session) {
             }, error = function(e) {
               list(group_id = gid, result = NULL, error = as.character(e))
             })
-          }, future.seed = TRUE)
-        } else {
-          results <- lapply(all_ids, function(gid) {
-            data_subset <- df[df$.id == gid, , drop = FALSE]
+          }, step, i18n$t("Estimating the groups"))
 
-            tryCatch({
-              result <- ODAPbackend::smooth_flexible(
-                data_subset,
-                variable = params$variable,
-                age_out = params$age_out,
-                fine_method = params$fine_method,
-                rough_method = params$rough_method,
-                u5m = params$u5m,
-                constrain_infants = params$constrain_infants,
-                Sex = "t",
-                i18n = i18n
-              )
-              list(group_id = gid, result = result, error = NULL)
-            }, error = function(e) {
-              list(group_id = gid, result = NULL, error = as.character(e))
-            })
-          })
-        }
+          # Create temporary directory
+          temp_dir <- tempfile()
+          dir.create(temp_dir)
+          temp_files <- c()
 
-        # Create temporary directory
-        temp_dir <- tempfile()
-        dir.create(temp_dir)
-        temp_files <- c()
-
-        # Combine all data_out into one CSV
-        all_smoothed_data <- list()
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$data_out)) {
-            smoothed <- res$result$data_out
-            smoothed$.id <- res$group_id
-            all_smoothed_data[[length(all_smoothed_data) + 1]] <- smoothed
-          }
-        }
-
-        if (length(all_smoothed_data) > 0) {
-          combined_smoothed <- dplyr::bind_rows(all_smoothed_data)
-
-          # Rename smoothed variable
-          smoothed_col_name <- paste0(variable, "_smoothed")
-          names(combined_smoothed)[names(combined_smoothed) == variable] <- smoothed_col_name
-
-          # Merge with original data
-          merge_cols <- c(".id", "Age", variable)
-          if ("Exposures" %in% names(df) && variable != "Exposures") {
-            merge_cols <- c(merge_cols, "Exposures")
-          }
-          if ("Deaths" %in% names(df) && variable != "Deaths") {
-            merge_cols <- c(merge_cols, "Deaths")
-          }
-          original_subset <- df[, intersect(merge_cols, names(df)), drop = FALSE]
-
-          out_data <- merge(original_subset, combined_smoothed, by = c(".id", "Age"), all = TRUE)
-
-          # Add labels
-          lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-          if (!is.null(lbl_df)) {
-            out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
-          }
-
-          # Reorder columns
-          col_order <- c(".id")
-          if (".id_label" %in% names(out_data)) col_order <- c(col_order, ".id_label")
-          col_order <- c(col_order, "Age")
-          if (variable %in% names(out_data)) col_order <- c(col_order, variable)
-          if (smoothed_col_name %in% names(out_data)) col_order <- c(col_order, smoothed_col_name)
-          remaining_cols <- setdiff(names(out_data), col_order)
-          out_data <- out_data[, c(col_order, remaining_cols), drop = FALSE]
-
-          # Ensure Age is numeric and sort by Age (within groups)
-          out_data$Age <- as.numeric(out_data$Age)
-          out_data <- out_data[order(out_data$.id, out_data$Age), ]
-
-          # Write CSV
-          csv_file <- file.path(temp_dir, "smoothing_results_all_groups.csv")
-          utils::write.csv(out_data, csv_file, row.names = FALSE)
-          temp_files <- c(temp_files, csv_file)
-        }
-
-        # Save all plots with group labels
-        lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$figures)) {
-            gid_str <- as.character(res$group_id)
-            plot_data <- res$result$figures[[gid_str]]
-
-            if (!is.null(plot_data) && !is.null(plot_data$figure)) {
-              # Get label for filename
-              label <- gid_str
-              if (!is.null(lbl_df)) {
-                matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
-                if (length(matching_label) > 0) {
-                  label <- matching_label[1]
-                  # Sanitize label for filename
-                  label <- gsub("[^a-zA-Z0-9_-]", "_", label)
-                }
-              }
-
-              plot_file <- file.path(temp_dir, sprintf("smoothing_plot_%s.png", label))
-              ggplot2::ggsave(
-                plot_file,
-                plot = plot_data$figure,
-                width = 10,
-                height = 6,
-                dpi = 300
-              )
-              temp_files <- c(temp_files, plot_file)
+          # Combine all data_out into one CSV
+          all_smoothed_data <- list()
+          for (res in results) {
+            if (!is.null(res$result) && !is.null(res$result$data_out)) {
+              smoothed <- res$result$data_out
+              smoothed$.id <- res$group_id
+              all_smoothed_data[[length(all_smoothed_data) + 1]] <- smoothed
             }
           }
-        }
 
-        # Create analysis info text file
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        info_text <- paste(
-          "Module: Smoothing Analysis (All Groups)",
-          "Description: This module performs age smoothing and graduation on demographic data.",
-          "",
-          sprintf("Method Type: %s", if (params$age_out == "single") "Fine" else "Rough"),
-          sprintf("Method Used: %s", if (params$age_out == "single") params$fine_method else params$rough_method),
-          "",
-          "Method Descriptions:",
-          if (params$age_out == "single") {
-            paste(
-              "- sprague: Sprague 4th difference formula - standard demographic method",
-              "- beers(ord): Beers ordinary interpolation - less constrained",
-              "- beers(mod): Beers modified interpolation - additional smoothing constraints",
-              "- grabill: Grabill method - designed for population data",
-              "- pclm: Penalized Composite Link Model - modern spline-based approach",
-              "- mono: Monotonic graduation - prevents oscillations/negative values",
-              "- uniform: Uniform distribution within age groups - simplest method",
-              sep = "\n"
-            )
-          } else {
-            paste(
-              "- Carrier-Farrag: Ratio-based smoothing method",
-              "- KKN: Karup-King-Newton method",
-              "- Arriaga: Arriaga redistribution method",
-              "- United Nations: UN standard smoothing",
-              "- Strong: Aggressive smoothing method",
-              "- Zigzag: Corrects oscillation patterns",
-              sep = "\n"
-            )
-          },
-          "",
-          sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-          sprintf("Variable Analyzed: %s", params$variable),
-          sprintf("Age Output Type: %s", params$age_out),
-          sprintf("Number of Groups: %d", length(results)),
-          if (!is.null(params$u5m)) sprintf("Under-5 Mortality: %s", params$u5m) else NULL,
-          sprintf("Constrain Infants: %s", params$constrain_infants),
-          sep = "\n"
-        )
-        writeLines(info_text, info_file)
-        temp_files <- c(temp_files, info_file)
+          if (length(all_smoothed_data) > 0) {
+            combined_smoothed <- dplyr::bind_rows(all_smoothed_data)
 
-        # Create ZIP file
-        zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+            # Rename smoothed variable
+            smoothed_col_name <- paste0(variable, "_smoothed")
+            names(combined_smoothed)[names(combined_smoothed) == variable] <- smoothed_col_name
 
-        # Cleanup
-        unlink(temp_dir, recursive = TRUE)
+            # Merge with original data
+            merge_cols <- c(".id", "Age", variable)
+            if ("Exposures" %in% names(df) && variable != "Exposures") {
+              merge_cols <- c(merge_cols, "Exposures")
+            }
+            if ("Deaths" %in% names(df) && variable != "Deaths") {
+              merge_cols <- c(merge_cols, "Deaths")
+            }
+            original_subset <- df[, intersect(merge_cols, names(df)), drop = FALSE]
+
+            out_data <- merge(original_subset, combined_smoothed, by = c(".id", "Age"), all = TRUE)
+
+            # Add labels
+            lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
+            if (!is.null(lbl_df)) {
+              out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
+            }
+
+            # Reorder columns
+            col_order <- c(".id")
+            if (".id_label" %in% names(out_data)) col_order <- c(col_order, ".id_label")
+            col_order <- c(col_order, "Age")
+            if (variable %in% names(out_data)) col_order <- c(col_order, variable)
+            if (smoothed_col_name %in% names(out_data)) col_order <- c(col_order, smoothed_col_name)
+            remaining_cols <- setdiff(names(out_data), col_order)
+            out_data <- out_data[, c(col_order, remaining_cols), drop = FALSE]
+
+            # Ensure Age is numeric and sort by Age (within groups)
+            out_data$Age <- as.numeric(out_data$Age)
+            out_data <- out_data[order(out_data$.id, out_data$Age), ]
+
+            # Write CSV
+            csv_file <- file.path(temp_dir, "smoothing_results_all_groups.csv")
+            utils::write.csv(out_data, csv_file, row.names = FALSE)
+            temp_files <- c(temp_files, csv_file)
+          }
+
+          # Save all plots with group labels
+          lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
+          for (plot_i in seq_along(results)) {
+            res <- results[[plot_i]]
+            step(i18n$t("Drawing the charts"), plot_i - 1, length(results))
+            if (!is.null(res$result) && !is.null(res$result$figures)) {
+              gid_str <- as.character(res$group_id)
+              plot_data <- res$result$figures[[gid_str]]
+
+              if (!is.null(plot_data) && !is.null(plot_data$figure)) {
+                # Get label for filename
+                label <- gid_str
+                if (!is.null(lbl_df)) {
+                  matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
+                  if (length(matching_label) > 0) {
+                    label <- matching_label[1]
+                    # Sanitize label for filename
+                    label <- gsub("[^a-zA-Z0-9_-]", "_", label)
+                  }
+                }
+
+                plot_file <- file.path(temp_dir, sprintf("smoothing_plot_%s.png", label))
+                ggplot2::ggsave(
+                  plot_file,
+                  plot = plot_data$figure,
+                  width = 10,
+                  height = 6,
+                  dpi = 300
+                )
+                temp_files <- c(temp_files, plot_file)
+              }
+            }
+          }
+
+          # Create analysis info text file
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          info_text <- paste(
+            "Module: Smoothing Analysis (All Groups)",
+            "Description: This module performs age smoothing and graduation on demographic data.",
+            "",
+            sprintf("Method Type: %s", if (params$age_out == "single") "Fine" else "Rough"),
+            sprintf("Method Used: %s", if (params$age_out == "single") params$fine_method else params$rough_method),
+            "",
+            "Method Descriptions:",
+            if (params$age_out == "single") {
+              paste(
+                "- sprague: Sprague 4th difference formula - standard demographic method",
+                "- beers(ord): Beers ordinary interpolation - less constrained",
+                "- beers(mod): Beers modified interpolation - additional smoothing constraints",
+                "- grabill: Grabill method - designed for population data",
+                "- pclm: Penalized Composite Link Model - modern spline-based approach",
+                "- mono: Monotonic graduation - prevents oscillations/negative values",
+                "- uniform: Uniform distribution within age groups - simplest method",
+                sep = "\n"
+              )
+            } else {
+              paste(
+                "- Carrier-Farrag: Ratio-based smoothing method",
+                "- KKN: Karup-King-Newton method",
+                "- Arriaga: Arriaga redistribution method",
+                "- United Nations: UN standard smoothing",
+                "- Strong: Aggressive smoothing method",
+                "- Zigzag: Corrects oscillation patterns",
+                sep = "\n"
+              )
+            },
+            "",
+            sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+            sprintf("Variable Analyzed: %s", params$variable),
+            sprintf("Age Output Type: %s", params$age_out),
+            sprintf("Number of Groups: %d", length(results)),
+            if (!is.null(params$u5m)) sprintf("Under-5 Mortality: %s", params$u5m) else NULL,
+            sprintf("Constrain Infants: %s", params$constrain_infants),
+            sep = "\n"
+          )
+          writeLines(info_text, info_file)
+          temp_files <- c(temp_files, info_file)
+
+          # Create ZIP file
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+
+          # Cleanup
+          unlink(temp_dir, recursive = TRUE)
+        })
       }
 
       # Download handler for single group (non-grouped data or direct button)

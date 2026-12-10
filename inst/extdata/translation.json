@@ -4446,6 +4446,31 @@
             "es": "Los demás grupos se pueden estimar: haga clic en Continuar."
         },
         {
+            "en": "All checks passed",
+            "fr": "Toutes les vérifications sont réussies",
+            "es": "Todas las comprobaciones son correctas"
+        },
+        {
+            "en": "%s groups are ready to estimate: click Continue.",
+            "fr": "%s groupes sont prêts à être estimés : cliquez sur Continuer.",
+            "es": "%s grupos están listos para estimar: haga clic en Continuar."
+        },
+        {
+            "en": "The data are ready to estimate: click Continue.",
+            "fr": "Les données sont prêtes à être estimées : cliquez sur Continuer.",
+            "es": "Los datos están listos para estimar: haga clic en Continuar."
+        },
+        {
+            "en": "The data cannot be estimated yet",
+            "fr": "Les données ne peuvent pas encore être estimées",
+            "es": "Los datos aún no se pueden estimar"
+        },
+        {
+            "en": "Correct the file and upload it again.",
+            "fr": "Corrigez le fichier et téléversez-le à nouveau.",
+            "es": "Corrija el archivo y vuelva a subirlo."
+        },
+        {
             "en": "%d groups, e.g. %s",
             "fr": "%d groupes, par ex. %s",
             "es": "%d grupos, p. ej. %s"
@@ -4544,6 +4569,26 @@
             "en": "Estimating the groups",
             "fr": "Estimation des groupes",
             "es": "Estimando los grupos"
+        },
+        {
+            "en": "Preparing the download",
+            "fr": "Préparation du téléchargement",
+            "es": "Preparando la descarga"
+        },
+        {
+            "en": "Writing the tables",
+            "fr": "Écriture des tableaux",
+            "es": "Escribiendo las tablas"
+        },
+        {
+            "en": "Drawing the charts",
+            "fr": "Création des graphiques",
+            "es": "Dibujando los gráficos"
+        },
+        {
+            "en": "Compressing the files",
+            "fr": "Compression des fichiers",
+            "es": "Comprimiendo los archivos"
         },
         {
             "en": "Search:",

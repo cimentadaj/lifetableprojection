@@ -1223,28 +1223,35 @@ orphanhood_module_server <- function(input, output, session) {
 
         temp_dir <- tempfile()
         dir.create(temp_dir)
-        temp_files <- write_common_files(latest, temp_dir, estimates, latest$lx, "_all_groups")
+        ids <- unique(estimates$.id)
+        with_download_progress(session, i18n, length(ids), function(step) {
+          step(i18n$t("Writing the tables"))
+          temp_files <- write_common_files(latest, temp_dir, estimates, latest$lx, "_all_groups")
 
-        if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
-          err_file <- file.path(temp_dir, "orphanhood_errors.csv")
-          utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
-          temp_files <- c(temp_files, err_file)
-        }
+          if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
+            err_file <- file.path(temp_dir, "orphanhood_errors.csv")
+            utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
+            temp_files <- c(temp_files, err_file)
+          }
 
-        for (gid in unique(estimates$.id)) {
-          safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label_for(gid))
-          plot_file <- file.path(temp_dir, sprintf("orphanhood_plot_%s.png", safe_label))
-          save_group_plot(estimates[estimates$.id == gid, , drop = FALSE], plot_file, gid,
-                          latest$params$observations)
-          temp_files <- c(temp_files, plot_file)
-        }
+          for (i in seq_along(ids)) {
+            gid <- ids[i]
+            step(i18n$t("Drawing the charts"), i - 1, length(ids))
+            safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label_for(gid))
+            plot_file <- file.path(temp_dir, sprintf("orphanhood_plot_%s.png", safe_label))
+            save_group_plot(estimates[estimates$.id == gid, , drop = FALSE], plot_file, gid,
+                            latest$params$observations)
+            temp_files <- c(temp_files, plot_file)
+          }
 
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        n_groups <- length(unique(estimates$.id)) + nrow(latest$group_errors %||% data.frame())
-        writeLines(orphanhood_info_text(latest$params, n_groups = n_groups), info_file)
-        temp_files <- c(temp_files, info_file)
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          n_groups <- length(unique(estimates$.id)) + nrow(latest$group_errors %||% data.frame())
+          writeLines(orphanhood_info_text(latest$params, n_groups = n_groups), info_file)
+          temp_files <- c(temp_files, info_file)
 
-        zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+        })
         unlink(temp_dir, recursive = TRUE)
       }
 

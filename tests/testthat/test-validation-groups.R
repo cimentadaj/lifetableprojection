@@ -61,3 +61,24 @@ test_that("each failed message is listed once, with its groups", {
   expect_equal(names(translated_validation_table(check_data_childmort(panama_cm), en, CHILDMORT_MESSAGE_TEMPLATES)),
                c("Check", "Message", "Result"))
 })
+
+test_that("the check results show as a message with the groups under each check", {
+  en <- usei18n_local()
+  data <- grouped(2, 1)
+  labels <- stats::setNames(unique(data$.id_label), unique(data$.id))
+  items <- validation_failure_items(check_data_childmort(data), en, CHILDMORT_MESSAGE_TEMPLATES, labels)
+  expect_equal(items$message, "Children dead cannot exceed children ever born")
+  expect_equal(items$groups, "Bad 1; Bad 2")
+  html <- as.character(validation_message_ui("warning", "exclamation triangle", "2 of 3", items = items,
+                                             next_step = "Click Continue."))
+  expect_match(html, "ui warning icon message", fixed = TRUE)
+  expect_match(html, "<span class=\"odap-check-groups\">Bad 1; Bad 2</span>", fixed = TRUE)
+  expect_match(html, "Click Continue.", fixed = TRUE)
+  # Without groups, no group line
+  single <- validation_failure_items(check_data_childmort(transform(panama_cm, CD = CEB + 1)), en, CHILDMORT_MESSAGE_TEMPLATES)
+  expect_true(is.na(single$groups))
+  expect_false(grepl("odap-check-groups", as.character(validation_message_ui("negative", "times circle", "x", items = single))))
+  # Text is escaped
+  esc <- as.character(validation_message_ui("negative", "times circle", "<b>", items = data.frame(message = "a<b", groups = NA)))
+  expect_false(grepl("<b>", esc, fixed = TRUE))
+})

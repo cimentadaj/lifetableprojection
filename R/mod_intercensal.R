@@ -945,9 +945,10 @@ intercensal_module_server <- function(input, output, session) {
         )
       }
 
-      write_group_files <- function(latest, ids, temp_dir, suffix) {
+      write_group_files <- function(latest, ids, temp_dir, suffix, step = function(...) NULL) {
         pick <- function(tbl) if (is.null(tbl)) NULL else tbl[tbl$.id %in% ids, , drop = FALSE]
         files <- c()
+        step(i18n$t("Writing the tables"))
         tables <- list(
           intercensal_summary = pick(latest$summary),
           intercensal_by_age = pick(latest$by_age),
@@ -958,7 +959,9 @@ intercensal_module_server <- function(input, output, session) {
           utils::write.csv(add_labels(tables[[name]]), f, row.names = FALSE)
           files <- c(files, f)
         }
-        for (gid in ids) {
+        for (i in seq_along(ids)) {
+          gid <- ids[i]
+          step(i18n$t("Drawing the charts"), i - 1, length(ids))
           by_age <- latest$by_age[latest$by_age$.id == gid, , drop = FALSE]
           if (nrow(by_age) == 0) next
           summary <- latest$summary[latest$summary$.id == gid, , drop = FALSE]
@@ -996,17 +999,21 @@ intercensal_module_server <- function(input, output, session) {
         shiny::req(latest, latest$summary)
         temp_dir <- tempfile()
         dir.create(temp_dir)
-        files <- write_group_files(latest, unique(latest$summary$.id), temp_dir, "_all_groups")
-        if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
-          err_file <- file.path(temp_dir, "intercensal_errors.csv")
-          utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
-          files <- c(files, err_file)
-        }
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        n_groups <- length(unique(latest$summary$.id)) + nrow(latest$group_errors %||% data.frame())
-        writeLines(intercensal_info_text(latest$params, n_groups = n_groups), info_file)
-        files <- c(files, info_file)
-        zip::zip(zipfile = file, files = basename(files), root = temp_dir)
+        ids <- unique(latest$summary$.id)
+        with_download_progress(session, i18n, length(ids), function(step) {
+          files <- write_group_files(latest, ids, temp_dir, "_all_groups", step)
+          if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
+            err_file <- file.path(temp_dir, "intercensal_errors.csv")
+            utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
+            files <- c(files, err_file)
+          }
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          n_groups <- length(ids) + nrow(latest$group_errors %||% data.frame())
+          writeLines(intercensal_info_text(latest$params, n_groups = n_groups), info_file)
+          files <- c(files, info_file)
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(files), root = temp_dir)
+        })
         unlink(temp_dir, recursive = TRUE)
       }
 

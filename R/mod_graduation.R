@@ -794,9 +794,8 @@ graduation_module_server <- function(input, output, session) {
         # Run graduation in parallel for all groups
         message(sprintf("[GRADUATION_DOWNLOAD] Processing %d groups in parallel...", length(all_ids)))
 
-        # Use future.apply if available, otherwise lapply
-        if (requireNamespace("future.apply", quietly = TRUE)) {
-          results <- future.apply::future_lapply(all_ids, function(gid) {
+        with_download_progress(session, i18n, length(all_ids), function(step) {
+          results <- map_groups_with_progress(all_ids, function(gid) {
             data_subset <- df[df$.id == gid, , drop = FALSE]
 
             tryCatch({
@@ -812,181 +811,166 @@ graduation_module_server <- function(input, output, session) {
             }, error = function(e) {
               list(group_id = gid, result = NULL, error = as.character(e))
             })
-          }, future.seed = TRUE)
-        } else {
-          results <- lapply(all_ids, function(gid) {
-            data_subset <- df[df$.id == gid, , drop = FALSE]
+          }, step, i18n$t("Estimating the groups"))
 
-            tryCatch({
-              result <- ODAPbackend::graduate_auto(
-                data_subset,
-                variable = params$variable,
-                age_out = params$age_out,
-                u5m = params$u5m,
-                constrain_infants = params$constrain_infants,
-                Sex = "t"
-              )
-              list(group_id = gid, result = result, error = NULL)
-            }, error = function(e) {
-              list(group_id = gid, result = NULL, error = as.character(e))
-            })
-          })
-        }
+          # Create temporary directory
+          temp_dir <- tempfile()
+          dir.create(temp_dir)
+          temp_files <- c()
 
-        # Create temporary directory
-        temp_dir <- tempfile()
-        dir.create(temp_dir)
-        temp_files <- c()
-
-        # Combine all data_out into one CSV
-        all_graduated_data <- list()
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$data_out)) {
-            graduated <- res$result$data_out
-            graduated$.id <- res$group_id
-            all_graduated_data[[length(all_graduated_data) + 1]] <- graduated
-          }
-        }
-
-        if (length(all_graduated_data) > 0) {
-          combined_graduated <- dplyr::bind_rows(all_graduated_data)
-
-          # Rename graduated variable
-          graduated_col_name <- paste0(variable, "_graduated")
-          names(combined_graduated)[names(combined_graduated) == variable] <- graduated_col_name
-
-          # Merge with original data
-          merge_cols <- c(".id", "Age", variable)
-          if ("Exposures" %in% names(df) && variable != "Exposures") {
-            merge_cols <- c(merge_cols, "Exposures")
-          }
-          if ("Deaths" %in% names(df) && variable != "Deaths") {
-            merge_cols <- c(merge_cols, "Deaths")
-          }
-          original_subset <- df[, intersect(merge_cols, names(df)), drop = FALSE]
-
-          out_data <- merge(original_subset, combined_graduated, by = c(".id", "Age"), all = TRUE)
-
-          # Add labels
-          lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-          if (!is.null(lbl_df)) {
-            out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
-          }
-
-          # Reorder columns
-          col_order <- c(".id")
-          if (".id_label" %in% names(out_data)) col_order <- c(col_order, ".id_label")
-          col_order <- c(col_order, "Age")
-          if (variable %in% names(out_data)) col_order <- c(col_order, variable)
-          if (graduated_col_name %in% names(out_data)) col_order <- c(col_order, graduated_col_name)
-          remaining_cols <- setdiff(names(out_data), col_order)
-          out_data <- out_data[, c(col_order, remaining_cols), drop = FALSE]
-
-          # Ensure Age is numeric and sort by Age (within groups)
-          out_data$Age <- as.numeric(out_data$Age)
-          out_data <- out_data[order(out_data$.id, out_data$Age), ]
-
-          # Write CSV
-          csv_file <- file.path(temp_dir, "graduation_results_all_groups.csv")
-          utils::write.csv(out_data, csv_file, row.names = FALSE)
-          temp_files <- c(temp_files, csv_file)
-        }
-
-        # Create plots manually for all groups
-        lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$data_out)) {
-            gid <- res$group_id
-            graduated_data <- res$result$data_out
-            original_data <- df[df$.id == gid, , drop = FALSE]
-
-            # Create plot
-            # For plotting, apply same normalization as in graduation.R for visual comparison
-            original_values <- original_data[[variable]]
-            graduated_values <- graduated_data[[variable]]
-
-            # Check if converting from single ages to grouped ages for plot normalization
-            input_is_single <- DemoTools::is_single(original_data$Age)
-            output_is_grouped <- !DemoTools::is_single(graduated_data$Age)
-
-            if (input_is_single && output_is_grouped) {
-              # For visual comparison, divide grouped values by typical interval width
-              # This shows average per single age rather than sum
-              age_intervals <- diff(c(graduated_data$Age, max(graduated_data$Age) + 5))
-              graduated_values <- graduated_values / age_intervals
+          # Combine all data_out into one CSV
+          all_graduated_data <- list()
+          for (res in results) {
+            if (!is.null(res$result) && !is.null(res$result$data_out)) {
+              graduated <- res$result$data_out
+              graduated$.id <- res$group_id
+              all_graduated_data[[length(all_graduated_data) + 1]] <- graduated
             }
+          }
 
-            plot_data <- data.frame(
-              Age = c(original_data$Age, graduated_data$Age),
-              Value = c(original_values, graduated_values),
-              Type = c(rep("Original", nrow(original_data)), rep("Graduated", nrow(graduated_data)))
-            )
+          if (length(all_graduated_data) > 0) {
+            combined_graduated <- dplyr::bind_rows(all_graduated_data)
 
-            p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = Age, y = Value, color = Type, linetype = Type)) +
-              ggplot2::geom_line(linewidth = 1) +
-              ggplot2::geom_point(data = subset(plot_data, Type == "Original"), size = 2) +
-              ggplot2::scale_color_manual(values = c("Original" = "black", "Graduated" = "blue")) +
-              ggplot2::scale_linetype_manual(values = c("Original" = "solid", "Graduated" = "solid")) +
-              ggplot2::theme_minimal() +
-              ggplot2::labs(
-                title = paste("Graduation:", variable),
-                x = "Age",
-                y = variable,
-                color = "Data Type",
-                linetype = "Data Type"
-              )
+            # Rename graduated variable
+            graduated_col_name <- paste0(variable, "_graduated")
+            names(combined_graduated)[names(combined_graduated) == variable] <- graduated_col_name
 
-            # Get label for filename
-            label <- as.character(gid)
+            # Merge with original data
+            merge_cols <- c(".id", "Age", variable)
+            if ("Exposures" %in% names(df) && variable != "Exposures") {
+              merge_cols <- c(merge_cols, "Exposures")
+            }
+            if ("Deaths" %in% names(df) && variable != "Deaths") {
+              merge_cols <- c(merge_cols, "Deaths")
+            }
+            original_subset <- df[, intersect(merge_cols, names(df)), drop = FALSE]
+
+            out_data <- merge(original_subset, combined_graduated, by = c(".id", "Age"), all = TRUE)
+
+            # Add labels
+            lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
             if (!is.null(lbl_df)) {
-              matching_label <- lbl_df[lbl_df$.id == gid, ".id_label", drop = TRUE]
-              if (length(matching_label) > 0) {
-                label <- matching_label[1]
-                label <- gsub("[^a-zA-Z0-9_-]", "_", label)
-              }
+              out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
             }
 
-            plot_file <- file.path(temp_dir, sprintf("graduation_plot_%s.png", label))
-            ggplot2::ggsave(plot_file, plot = p, width = 10, height = 6, dpi = 300)
-            temp_files <- c(temp_files, plot_file)
+            # Reorder columns
+            col_order <- c(".id")
+            if (".id_label" %in% names(out_data)) col_order <- c(col_order, ".id_label")
+            col_order <- c(col_order, "Age")
+            if (variable %in% names(out_data)) col_order <- c(col_order, variable)
+            if (graduated_col_name %in% names(out_data)) col_order <- c(col_order, graduated_col_name)
+            remaining_cols <- setdiff(names(out_data), col_order)
+            out_data <- out_data[, c(col_order, remaining_cols), drop = FALSE]
+
+            # Ensure Age is numeric and sort by Age (within groups)
+            out_data$Age <- as.numeric(out_data$Age)
+            out_data <- out_data[order(out_data$.id, out_data$Age), ]
+
+            # Write CSV
+            csv_file <- file.path(temp_dir, "graduation_results_all_groups.csv")
+            utils::write.csv(out_data, csv_file, row.names = FALSE)
+            temp_files <- c(temp_files, csv_file)
           }
-        }
 
-        # Create analysis info text file
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        info_text <- paste(
-          "Module: Graduation Analysis (All Groups)",
-          "Description: This module performs age graduation to transform data between different age formats.",
-          "",
-          sprintf("Method Used: %s", latest$method %||% "auto"),
-          sprintf("Age Output Type: %s", params$age_out),
-          "",
-          "Method Descriptions:",
-          "- sprague: Sprague 4th difference formula - standard demographic method",
-          "- beers(ord): Beers ordinary interpolation - less constrained",
-          "- beers(mod): Beers modified interpolation - additional smoothing constraints",
-          "- grabill: Grabill method - designed for population data",
-          "- pclm: Penalized Composite Link Model - modern spline-based approach",
-          "- mono: Monotonic graduation - prevents oscillations/negative values",
-          "- uniform: Uniform distribution within age groups - simplest method",
-          "",
-          sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-          sprintf("Variable Analyzed: %s", params$variable),
-          sprintf("Number of Groups: %d", length(results)),
-          if (!is.null(params$u5m)) sprintf("Under-5 Mortality: %s", params$u5m) else NULL,
-          sprintf("Constrain Infants: %s", params$constrain_infants),
-          "",
-          "Note: Graduation transforms age data between single-year ages, 5-year groups, and abridged formats.",
-          sep = "\n"
-        )
-        writeLines(info_text, info_file)
-        temp_files <- c(temp_files, info_file)
+          # Create plots manually for all groups
+          lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
+          for (plot_i in seq_along(results)) {
+            res <- results[[plot_i]]
+            step(i18n$t("Drawing the charts"), plot_i - 1, length(results))
+            if (!is.null(res$result) && !is.null(res$result$data_out)) {
+              gid <- res$group_id
+              graduated_data <- res$result$data_out
+              original_data <- df[df$.id == gid, , drop = FALSE]
 
-        # Create ZIP file
-        zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+              # Create plot
+              # For plotting, apply same normalization as in graduation.R for visual comparison
+              original_values <- original_data[[variable]]
+              graduated_values <- graduated_data[[variable]]
 
-        # Cleanup
-        unlink(temp_dir, recursive = TRUE)
+              # Check if converting from single ages to grouped ages for plot normalization
+              input_is_single <- DemoTools::is_single(original_data$Age)
+              output_is_grouped <- !DemoTools::is_single(graduated_data$Age)
+
+              if (input_is_single && output_is_grouped) {
+                # For visual comparison, divide grouped values by typical interval width
+                # This shows average per single age rather than sum
+                age_intervals <- diff(c(graduated_data$Age, max(graduated_data$Age) + 5))
+                graduated_values <- graduated_values / age_intervals
+              }
+
+              plot_data <- data.frame(
+                Age = c(original_data$Age, graduated_data$Age),
+                Value = c(original_values, graduated_values),
+                Type = c(rep("Original", nrow(original_data)), rep("Graduated", nrow(graduated_data)))
+              )
+
+              p <- ggplot2::ggplot(plot_data, ggplot2::aes(x = Age, y = Value, color = Type, linetype = Type)) +
+                ggplot2::geom_line(linewidth = 1) +
+                ggplot2::geom_point(data = subset(plot_data, Type == "Original"), size = 2) +
+                ggplot2::scale_color_manual(values = c("Original" = "black", "Graduated" = "blue")) +
+                ggplot2::scale_linetype_manual(values = c("Original" = "solid", "Graduated" = "solid")) +
+                ggplot2::theme_minimal() +
+                ggplot2::labs(
+                  title = paste("Graduation:", variable),
+                  x = "Age",
+                  y = variable,
+                  color = "Data Type",
+                  linetype = "Data Type"
+                )
+
+              # Get label for filename
+              label <- as.character(gid)
+              if (!is.null(lbl_df)) {
+                matching_label <- lbl_df[lbl_df$.id == gid, ".id_label", drop = TRUE]
+                if (length(matching_label) > 0) {
+                  label <- matching_label[1]
+                  label <- gsub("[^a-zA-Z0-9_-]", "_", label)
+                }
+              }
+
+              plot_file <- file.path(temp_dir, sprintf("graduation_plot_%s.png", label))
+              ggplot2::ggsave(plot_file, plot = p, width = 10, height = 6, dpi = 300)
+              temp_files <- c(temp_files, plot_file)
+            }
+          }
+
+          # Create analysis info text file
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          info_text <- paste(
+            "Module: Graduation Analysis (All Groups)",
+            "Description: This module performs age graduation to transform data between different age formats.",
+            "",
+            sprintf("Method Used: %s", latest$method %||% "auto"),
+            sprintf("Age Output Type: %s", params$age_out),
+            "",
+            "Method Descriptions:",
+            "- sprague: Sprague 4th difference formula - standard demographic method",
+            "- beers(ord): Beers ordinary interpolation - less constrained",
+            "- beers(mod): Beers modified interpolation - additional smoothing constraints",
+            "- grabill: Grabill method - designed for population data",
+            "- pclm: Penalized Composite Link Model - modern spline-based approach",
+            "- mono: Monotonic graduation - prevents oscillations/negative values",
+            "- uniform: Uniform distribution within age groups - simplest method",
+            "",
+            sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+            sprintf("Variable Analyzed: %s", params$variable),
+            sprintf("Number of Groups: %d", length(results)),
+            if (!is.null(params$u5m)) sprintf("Under-5 Mortality: %s", params$u5m) else NULL,
+            sprintf("Constrain Infants: %s", params$constrain_infants),
+            "",
+            "Note: Graduation transforms age data between single-year ages, 5-year groups, and abridged formats.",
+            sep = "\n"
+          )
+          writeLines(info_text, info_file)
+          temp_files <- c(temp_files, info_file)
+
+          # Create ZIP file
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+
+          # Cleanup
+          unlink(temp_dir, recursive = TRUE)
+        })
       }
 
       # Download handler for single group (non-grouped data or direct button)

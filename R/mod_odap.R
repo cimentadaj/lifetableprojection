@@ -860,8 +860,8 @@ odap_module_server <- function(input, output, session) {
 
         # Run ODAP in parallel for all groups
 
-        if (requireNamespace("future.apply", quietly = TRUE)) {
-          results <- future.apply::future_lapply(all_ids, function(gid) {
+        with_download_progress(session, i18n, length(all_ids), function(step) {
+          results <- map_groups_with_progress(all_ids, function(gid) {
             data_subset <- df[df$.id == gid, , drop = FALSE]
 
             # Check for sex/year columns in the data
@@ -919,202 +919,145 @@ odap_module_server <- function(input, output, session) {
             }, error = function(e) {
               list(group_id = gid, result = NULL, error = as.character(e))
             })
-          }, future.seed = TRUE)
-        } else {
-          results <- lapply(all_ids, function(gid) {
-            data_subset <- df[df$.id == gid, , drop = FALSE]
+          }, step, i18n$t("Estimating the groups"))
 
-            # Check for sex/year columns in the data
-            col_names_lower <- tolower(names(data_subset))
-            has_sex_col <- "sex" %in% col_names_lower
-            has_year_col <- "year" %in% col_names_lower
-            has_nlx <- "nlx" %in% col_names_lower
+          # Create temporary directory
+          temp_dir <- tempfile()
+          dir.create(temp_dir)
+          temp_files <- c()
 
-            # Get sex/year from data if available, otherwise use UI inputs
-            row_sex <- NULL
-            row_year <- NULL
-            wpp_name <- NULL
-            wpp_country_code <- NULL
-
-            if (!has_nlx) {
-              # Get sex from data column or UI, normalize to WPP format (M/F)
-              if (has_sex_col) {
-                # Find actual column name (could be "sex", "Sex", "SEX", etc.)
-                sex_col <- names(data_subset)[tolower(names(data_subset)) == "sex"][1]
-                row_sex <- normalize_sex(data_subset[[sex_col]][1])
-              } else {
-                row_sex <- isolate(input$wpp_sex)
-              }
-
-              # Get year from data column or UI
-              if (has_year_col) {
-                # Find actual column name (could be "year", "Year", "YEAR", etc.)
-                year_col <- names(data_subset)[tolower(names(data_subset)) == "year"][1]
-                row_year <- as.numeric(data_subset[[year_col]][1])
-              } else {
-                row_year <- isolate(input$wpp_year)
-              }
-
-              # Country is always from dropdown
-              wpp_name <- isolate(input$wpp_country)
-              wpp_country_code <- if (!is.null(wpp_name)) get_wpp_country_code(wpp_name) else NULL
-            }
-
-            tryCatch({
-              result <- ODAPbackend::odap_opag(
-                data_in = data_subset,
-                Age_fit = params$age_fit,
-                AgeInt_fit = c(params$age_fit[2] - params$age_fit[1], params$age_fit[2] - params$age_fit[1]),
-                Redistribute_from = params$redistribute_from,
-                OAnew = params$oanew,
-                method = params$method,
-                nLx = NULL,
-                name = wpp_name,
-                sex = row_sex,
-                year = row_year,
-                country_code = wpp_country_code,
-                i18n = i18n
-              )
-              list(group_id = gid, result = result, error = NULL)
-            }, error = function(e) {
-              list(group_id = gid, result = NULL, error = as.character(e))
-            })
-          })
-        }
-
-        # Create temporary directory
-        temp_dir <- tempfile()
-        dir.create(temp_dir)
-        temp_files <- c()
-
-        # Get labels for all groups
-        lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-
-        # Combine all data_out into one CSV
-        all_redist_data <- list()
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$data_out)) {
-            # Get the .id_label for this group_id
-            group_label <- NULL
-            if (!is.null(lbl_df)) {
-              matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
-              if (length(matching_label) > 0) {
-                group_label <- matching_label[1]
-              }
-            }
-
-            if (is.null(group_label)) {
-              group_label <- as.character(res$group_id)
-            }
-
-            # Access data_out using .id_label
-            redist <- res$result$data_out[[group_label]]
-            if (!is.null(redist)) {
-              redist_df <- data.frame(
-                .id = res$group_id,
-                Age = redist$Age_out,
-                Pop_redistributed = redist$Pop_out,
-                stringsAsFactors = FALSE
-              )
-              all_redist_data[[length(all_redist_data) + 1]] <- redist_df
-            }
-          }
-        }
-
-        if (length(all_redist_data) > 0) {
-          combined_redist <- dplyr::bind_rows(all_redist_data)
-
-          # Merge with original data
-          original_subset <- df[, c(".id", "Age", "pop"), drop = FALSE]
-          names(original_subset)[names(original_subset) == "pop"] <- "Pop_original"
-
-          out_data <- merge(original_subset, combined_redist, by = c(".id", "Age"), all = TRUE)
-
-          # Add labels
+          # Get labels for all groups
           lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
-          if (!is.null(lbl_df)) {
-            out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
-          }
 
-          # Ensure Age is numeric and sort by Age (within groups)
-          out_data$Age <- as.numeric(out_data$Age)
-          out_data <- out_data[order(out_data$.id, out_data$Age), ]
+          # Combine all data_out into one CSV
+          all_redist_data <- list()
+          for (res in results) {
+            if (!is.null(res$result) && !is.null(res$result$data_out)) {
+              # Get the .id_label for this group_id
+              group_label <- NULL
+              if (!is.null(lbl_df)) {
+                matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
+                if (length(matching_label) > 0) {
+                  group_label <- matching_label[1]
+                }
+              }
 
-          # Write CSV
-          csv_file <- file.path(temp_dir, "odap_results_all_groups.csv")
-          utils::write.csv(out_data, csv_file, row.names = FALSE)
-          temp_files <- c(temp_files, csv_file)
-        }
+              if (is.null(group_label)) {
+                group_label <- as.character(res$group_id)
+              }
 
-        # Save all plots with group labels (using .id_label to access figures)
-        for (res in results) {
-          if (!is.null(res$result) && !is.null(res$result$figures)) {
-            # Get the .id_label for this group_id
-            group_label <- NULL
-            if (!is.null(lbl_df)) {
-              matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
-              if (length(matching_label) > 0) {
-                group_label <- matching_label[1]
+              # Access data_out using .id_label
+              redist <- res$result$data_out[[group_label]]
+              if (!is.null(redist)) {
+                redist_df <- data.frame(
+                  .id = res$group_id,
+                  Age = redist$Age_out,
+                  Pop_redistributed = redist$Pop_out,
+                  stringsAsFactors = FALSE
+                )
+                all_redist_data[[length(all_redist_data) + 1]] <- redist_df
               }
             }
+          }
 
-            if (is.null(group_label)) {
-              group_label <- as.character(res$group_id)
+          if (length(all_redist_data) > 0) {
+            combined_redist <- dplyr::bind_rows(all_redist_data)
+
+            # Merge with original data
+            original_subset <- df[, c(".id", "Age", "pop"), drop = FALSE]
+            names(original_subset)[names(original_subset) == "pop"] <- "Pop_original"
+
+            out_data <- merge(original_subset, combined_redist, by = c(".id", "Age"), all = TRUE)
+
+            # Add labels
+            lbl_df <- tryCatch(shared$labels_df(), error = function(e) NULL)
+            if (!is.null(lbl_df)) {
+              out_data <- merge(out_data, lbl_df, by = ".id", all.x = TRUE)
             }
 
-            # Access figures using .id_label
-            plot_obj <- res$result$figures[[group_label]]
+            # Ensure Age is numeric and sort by Age (within groups)
+            out_data$Age <- as.numeric(out_data$Age)
+            out_data <- out_data[order(out_data$.id, out_data$Age), ]
 
-            if (!is.null(plot_obj)) {
-              # Sanitize label for filename
-              safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label)
+            # Write CSV
+            csv_file <- file.path(temp_dir, "odap_results_all_groups.csv")
+            utils::write.csv(out_data, csv_file, row.names = FALSE)
+            temp_files <- c(temp_files, csv_file)
+          }
 
-              plot_file <- file.path(temp_dir, sprintf("odap_plot_%s.png", safe_label))
-              ggplot2::ggsave(
-                plot_file,
-                plot = plot_obj,
-                width = 10,
-                height = 6,
-                dpi = 300
-              )
-              temp_files <- c(temp_files, plot_file)
+          # Save all plots with group labels (using .id_label to access figures)
+          for (plot_i in seq_along(results)) {
+            res <- results[[plot_i]]
+            step(i18n$t("Drawing the charts"), plot_i - 1, length(results))
+            if (!is.null(res$result) && !is.null(res$result$figures)) {
+              # Get the .id_label for this group_id
+              group_label <- NULL
+              if (!is.null(lbl_df)) {
+                matching_label <- lbl_df[lbl_df$.id == res$group_id, ".id_label", drop = TRUE]
+                if (length(matching_label) > 0) {
+                  group_label <- matching_label[1]
+                }
+              }
+
+              if (is.null(group_label)) {
+                group_label <- as.character(res$group_id)
+              }
+
+              # Access figures using .id_label
+              plot_obj <- res$result$figures[[group_label]]
+
+              if (!is.null(plot_obj)) {
+                # Sanitize label for filename
+                safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label)
+
+                plot_file <- file.path(temp_dir, sprintf("odap_plot_%s.png", safe_label))
+                ggplot2::ggsave(
+                  plot_file,
+                  plot = plot_obj,
+                  width = 10,
+                  height = 6,
+                  dpi = 300
+                )
+                temp_files <- c(temp_files, plot_file)
+              }
             }
           }
-        }
 
-        # Create analysis info text file
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        info_text <- paste(
-          "Module: ODAP (Old-Age Population) Analysis (All Groups)",
-          "Description: This module redistributes old-age population data using mortality patterns.",
-          "",
-          sprintf("Method Used: %s", params$method %||% "mono"),
-          "",
-          "Method Descriptions:",
-          "- mono: Monotonic redistribution - preserves mortality monotonicity patterns",
-          "- pclm: Penalized Composite Link Model - spline-based smoothing approach",
-          "- uniform: Uniform redistribution - simple proportional distribution",
-          "",
-          "Parameters:",
-          sprintf("- OAnew (new open age group): %s", params$oanew %||% "100"),
-          sprintf("- Age_fit (ages to fit model): %s", paste(params$age_fit %||% "60:89", collapse = ", ")),
-          sprintf("- Redistribute_from (starting age): %s", params$redistribute_from %||% "80"),
-          "",
-          sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
-          sprintf("Variable Analyzed: pop"),
-          sprintf("Number of Groups: %d", length(results)),
-          "",
-          "Note: ODAP redistributes population in the open age group to create more detailed age breakdowns.",
-          sep = "\n"
-        )
-        writeLines(info_text, info_file)
-        temp_files <- c(temp_files, info_file)
+          # Create analysis info text file
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          info_text <- paste(
+            "Module: ODAP (Old-Age Population) Analysis (All Groups)",
+            "Description: This module redistributes old-age population data using mortality patterns.",
+            "",
+            sprintf("Method Used: %s", params$method %||% "mono"),
+            "",
+            "Method Descriptions:",
+            "- mono: Monotonic redistribution - preserves mortality monotonicity patterns",
+            "- pclm: Penalized Composite Link Model - spline-based smoothing approach",
+            "- uniform: Uniform redistribution - simple proportional distribution",
+            "",
+            "Parameters:",
+            sprintf("- OAnew (new open age group): %s", params$oanew %||% "100"),
+            sprintf("- Age_fit (ages to fit model): %s", paste(params$age_fit %||% "60:89", collapse = ", ")),
+            sprintf("- Redistribute_from (starting age): %s", params$redistribute_from %||% "80"),
+            "",
+            sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
+            sprintf("Variable Analyzed: pop"),
+            sprintf("Number of Groups: %d", length(results)),
+            "",
+            "Note: ODAP redistributes population in the open age group to create more detailed age breakdowns.",
+            sep = "\n"
+          )
+          writeLines(info_text, info_file)
+          temp_files <- c(temp_files, info_file)
 
-        # Create ZIP file
-        zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+          # Create ZIP file
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
 
-        # Cleanup
-        unlink(temp_dir, recursive = TRUE)
+          # Cleanup
+          unlink(temp_dir, recursive = TRUE)
+        })
       }
 
       # Download handler for single group

@@ -152,6 +152,8 @@ app_ui <- function(request) {
     # Translates file upload texts (see send_file_input_labels()). Inlined
     # because the www resource path is only registered by the server.
     shiny::includeScript(app_sys("app/www/file_input_i18n.js")),
+    # Progress bars, notifications and data check results (inlined likewise)
+    shiny::includeCSS(app_sys("app/www/odap_feedback.css")),
     LATEX_PRE_TAGS,
     tags$script(JS_CODE_SCREEN_SIZE),
     tags$style(HTML("

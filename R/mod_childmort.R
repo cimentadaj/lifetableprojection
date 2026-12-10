@@ -1041,43 +1041,50 @@ childmort_module_server <- function(input, output, session) {
         temp_dir <- tempfile()
         dir.create(temp_dir)
         temp_files <- c()
+        ids <- unique(estimates$.id)
+        with_download_progress(session, i18n, length(ids), function(step) {
+          step(i18n$t("Writing the tables"))
 
-        # Combined estimates for all groups
-        csv_file <- file.path(temp_dir, "childmort_results_all_groups.csv")
-        utils::write.csv(add_labels(estimates), csv_file, row.names = FALSE)
-        temp_files <- c(temp_files, csv_file)
+          # Combined estimates for all groups
+          csv_file <- file.path(temp_dir, "childmort_results_all_groups.csv")
+          utils::write.csv(add_labels(estimates), csv_file, row.names = FALSE)
+          temp_files <- c(temp_files, csv_file)
 
-        # Combined interpolated model life tables
-        mlt <- latest$mlt
-        mlt_file <- file.path(temp_dir, "childmort_model_life_tables_all_groups.csv")
-        mlt$Age <- mlt$age
-        mlt <- add_labels(mlt)
-        mlt$Age <- NULL
-        utils::write.csv(mlt, mlt_file, row.names = FALSE)
-        temp_files <- c(temp_files, mlt_file)
+          # Combined interpolated model life tables
+          mlt <- latest$mlt
+          mlt_file <- file.path(temp_dir, "childmort_model_life_tables_all_groups.csv")
+          mlt$Age <- mlt$age
+          mlt <- add_labels(mlt)
+          mlt$Age <- NULL
+          utils::write.csv(mlt, mlt_file, row.names = FALSE)
+          temp_files <- c(temp_files, mlt_file)
 
-        # Groups that could not be estimated
-        if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
-          err_file <- file.path(temp_dir, "childmort_errors.csv")
-          utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
-          temp_files <- c(temp_files, err_file)
-        }
+          # Groups that could not be estimated
+          if (!is.null(latest$group_errors) && nrow(latest$group_errors) > 0) {
+            err_file <- file.path(temp_dir, "childmort_errors.csv")
+            utils::write.csv(latest$group_errors, err_file, row.names = FALSE)
+            temp_files <- c(temp_files, err_file)
+          }
 
-        # One plot per group, named after the group label
-        for (gid in unique(estimates$.id)) {
-          safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label_for(gid))
-          plot_file <- file.path(temp_dir, sprintf("childmort_plot_%s.png", safe_label))
-          save_group_plot(estimates[estimates$.id == gid, , drop = FALSE], plot_file, gid)
-          temp_files <- c(temp_files, plot_file)
-        }
+          # One plot per group, named after the group label
+          for (i in seq_along(ids)) {
+            gid <- ids[i]
+            step(i18n$t("Drawing the charts"), i - 1, length(ids))
+            safe_label <- gsub("[^a-zA-Z0-9_-]", "_", group_label_for(gid))
+            plot_file <- file.path(temp_dir, sprintf("childmort_plot_%s.png", safe_label))
+            save_group_plot(estimates[estimates$.id == gid, , drop = FALSE], plot_file, gid)
+            temp_files <- c(temp_files, plot_file)
+          }
 
-        # Analysis info text file
-        info_file <- file.path(temp_dir, "analysis_info.txt")
-        n_groups <- length(unique(estimates$.id)) + nrow(latest$group_errors %||% data.frame())
-        writeLines(childmort_info_text(latest$params, n_groups = n_groups), info_file)
-        temp_files <- c(temp_files, info_file)
+          # Analysis info text file
+          info_file <- file.path(temp_dir, "analysis_info.txt")
+          n_groups <- length(unique(estimates$.id)) + nrow(latest$group_errors %||% data.frame())
+          writeLines(childmort_info_text(latest$params, n_groups = n_groups), info_file)
+          temp_files <- c(temp_files, info_file)
 
-        zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+          step(i18n$t("Compressing the files"))
+          zip::zip(zipfile = file, files = basename(temp_files), root = temp_dir)
+        })
         unlink(temp_dir, recursive = TRUE)
       }
 
