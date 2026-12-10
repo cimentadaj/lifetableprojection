@@ -599,6 +599,11 @@ and fix what they find.
   a card at the top centre of the window with a visible bar. Without it they were a small grey box over the footer.
 - The data check results are a Semantic UI message (passed, some groups skipped, or failed) with the failed
   checks as a list and the groups under each one, and the table shows Pass/Fail as coloured labels.
+- Every all-groups download was run in the browser with grouped files (12 to 584 groups): the bar moves and the
+  ZIP holds one chart per group. That found a bug: the on-screen old-age redistribution ran
+  `ODAPbackend::odap_opag()` on every group at once, which fails with two or more groups and an nLx column
+  (`rescaleAgeGroups()`: `sum(AgeInt1) == sum(AgeInt2)` is not TRUE). It now runs the selected group
+  (`0582b23`). Upstream: `odap_opag()` with several groups and nLx.
 
 ## T12: Deployment
 Update the release `Dockerfile` (it installs from GitHub, so MortIndEst and DemoToolsData must resolve) and
