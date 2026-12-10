@@ -319,6 +319,14 @@ needs the T1 layer. Commits: `d95005c` (backend), `806214c` (module), `4a9f7fb` 
       step.
     - Orphanhood now hides the download button itself when a run fails.
 
+**Update (10 Dec 2026), after the Division's answers:**
+- Proportions from counts are alive / (alive + not alive), so respondents whose parent's survival is not known are
+  already left out. That is how the Division computes them. The Upload Instructions now say so.
+- Estimates from respondents under 15 are less robust (proxy answers, adoption and fostering). The docs, the
+  diagnostic note and the ZIP note now say to prefer the estimates from ages 15 and over. Within one census the
+  proportion with a living parent should fall steadily with age; differences between censuses reflect the quality
+  of each census.
+
 ## T4: Intercensal survival
 
 **Status: built and tested (24 Nov 2026) on branch `dev/intercensal-module`**, on MortIndEst `be1d88b`
@@ -418,6 +426,17 @@ needs the T1 layer. Commits: `d95005c` (backend), `806214c` (module), `4a9f7fb` 
 
 **Open:** Ivan's comparison of Sara's interpolation (Oct 5 action item).
 
+**Update (10 Dec 2026): ages in real census files.**
+- Ages 0 and 1-4 given apart (0, 1, 5, 10, ...) are added into 0-4.
+- From age 75, age groups with no population in either census are added into one open age group, with a note
+  ("Ages 85 and over were added into one open age group ..."). A zero below 75 is still a validation error.
+- Tested on the Division's IPUMS district file (1991-2002 and 2002-2014, common district geography), uploaded as
+  is and grouped by district, period and sex: 584 groups, 3 refused at validation (zero population below 75),
+  504 estimated, 77 failing in the estimation (21 with every survival ratio above 1, 56 with the level outside the
+  e0 range). `tests/testthat/test-intercensal-uganda.R` runs it when `ODAP_UGANDA_DATA` is set.
+- The all-groups ZIP for those 504 groups takes about 90 s locally and is 77 MB (one 300 dpi plot per group). The
+  download handler has no progress bar while it builds the ZIP (see T11).
+
 ## T5: Translations
 FR/ES for every string added in T2–T4, reviewed in the UI in both languages.
 T2, T3 and T4 are done (T3: 112 strings, checked in the UI in FR and ES on 9 Nov 2026; T4: about 100 strings,
@@ -440,6 +459,11 @@ Shared, not changed: the other upload modules still show validation failures in 
 ## T6: Task 1 acceptance demo
 Ask Patrick for the target country and its published census and survey tables. Build a subnational bulk dataset for each of
 T2–T4, run it in the deployed app, and record a GIF and a short write-up. This is the 16 Dec deliverable.
+
+**Status (10 Dec 2026):** Uganda. Child mortality, orphanhood and model life tables were run on the deployed app
+(8 Dec). The intercensal input arrived 9 Dec and runs locally (to deploy). Its national levels are not plausible,
+most likely because of how the census samples were tabulated; to ask the Division for weighted counts. The results
+and data findings are kept outside the repo (the data is not public).
 
 ## T7–T9: Model life tables (Task 2)
 - T7: empirical relational (Brass logit with a user-supplied standard), fitted to user data. Outputs a full life table.
@@ -484,7 +508,10 @@ T2–T4, run it in the deployed app, and record a GIF and a short write-up. This
   - COMBIN fed a MATCH table's values rebuilds it within 0.05 of e0;
   - every indicator is reached within 0.001 (0.1 for e0);
   - COMBIN 5q0 is within 0.0005.
-- **These are not a Mortpak validation:** MATCH and COMBIN outputs from Mortpak are still needed (T10).
+- Since 10 Dec 2026 (`e89f120`) the tables keep the values given, as Mortpak does: MATCH solves the interpolation
+  weight so the table's indicator equals the value (e0 within 1e-6, probabilities within 1e-9), and COMBIN
+  calibrates ages 1-4 and 15-79 after the graduation so 1q0, 5q0 and the adult indicator are kept. The Mortpak
+  comparison is in T10.
 - Chrome e2e:
   - MATCH, COMBIN, indicator change (names and sexes kept, values reset);
   - row added with the right-click menu; an out-of-range row is reported;
@@ -547,6 +574,14 @@ and Kenya 1999 (HIV), both reproduced in `test-orphanhood.R`.
   two-census reference values.
 - MortIndEst's built-in family lookup uses male tables for mothers (see T3), so any comparison must use the app's
   wrapper or pass the standard explicitly.
+
+**Model life tables status (10 Dec 2026):** checked against Mortpak, with the MATCH and COMBIN outputs the Division
+sent (WPP 2024, year 2015): 12 MATCH tables (Coale-Demeny West, 6 male by e0 from 60.6 to 82.8, 6 female by 45q15
+from 0.009 to 0.105) and 2 COMBIN tables (Coale-Demeny North male, West female).
+Fixture `tests/testthat/fixtures/mortpak_mlt_reference.csv`, test in `test-mlt.R`.
+- MATCH: matched value within 1e-4, other probabilities within 2e-4, e0 and e(x) within 0.06, q(x) within 1.5%.
+- COMBIN: inputs kept within 1e-8, e0 and e(x) within 0.02, q(x) within 1%.
+- The remaining q(x) differences come from the model tables, the closing of the table and BESTFT, not from the app.
 
 ## T11: Performance + user testing
 Profile bulk runs with many groups (parallel downloads already exist). Run a session with selected national counterparts
