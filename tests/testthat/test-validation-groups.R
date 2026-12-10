@@ -82,3 +82,21 @@ test_that("the check results show as a message with the groups under each check"
   esc <- as.character(validation_message_ui("negative", "times circle", "<b>", items = data.frame(message = "a<b", groups = NA)))
   expect_false(grepl("<b>", esc, fixed = TRUE))
 })
+
+test_that("generic check results read as written and show in a labelled table", {
+  en <- usei18n_local()
+  res <- data.frame(
+    check = c("check missing rows", "check age coherency"),
+    message = c("Following columns have missing data:- Deaths, n = 1. Please ensure there are no mistakes.", NA),
+    pass = c("Fail", "Pass")
+  )
+  html <- as.character(displayValidationResults(res, en))
+  expect_match(html, "ui negative icon message", fixed = TRUE)
+  expect_match(html, "Please ensure there are no mistakes.", fixed = TRUE)
+  expect_match(as.character(displayValidationResults(transform(res, pass = "Pass"), en)), "All checks passed", fixed = TRUE)
+  widget <- validation_datatable(translated_validation_table(res, en), en)
+  expect_s3_class(widget, "datatables")
+  expect_equal(names(widget$x$data), c("Check", "Message", "Result"))
+  expect_equal(widget$x$data$Check, c("Check missing rows", "Check age coherency"))
+  expect_match(widget$x$data$Result[1], "ui mini red label", fixed = TRUE)
+})

@@ -1189,6 +1189,17 @@ odap_module_server <- function(input, output, session) {
           return(NULL)
         }
 
+        # Only the selected group is shown, and this reruns when the group changes.
+        # ODAPbackend::odap_opag() also fails on several groups with an nLx column
+        # (rescaleAgeGroups(): sum(AgeInt1) == sum(AgeInt2) is not TRUE), while
+        # each group alone works, as in the all-groups download.
+        if (".id" %in% names(data_full) && !is.null(current_gid)) {
+          data_full <- data_full[data_full$.id == current_gid, , drop = FALSE]
+          if (nrow(data_full) == 0) {
+            return(NULL)
+          }
+        }
+
         # Build Age_fit parameter
         age_fit <- c(age_fit_start, age_fit_end)
         ageint_fit <- c(age_fit_end - age_fit_start, age_fit_end - age_fit_start)

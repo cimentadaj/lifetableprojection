@@ -327,31 +327,15 @@ create_shared_data_context <- function(module_id, input, output, session, i18n, 
   })
 
   output$validation_table <- DT::renderDT({
+    if (!is.null(session$userData$language_version)) {
+      session$userData$language_version()
+    }
     req(group_selection_passed())
     results <- validation_details()
     if (is.null(results) || all(results$pass == "Pass")) {
       return(NULL)
     }
-    tbl <- results[, intersect(c(".id", "check", "message", "pass"), names(results)), drop = FALSE]
-    if ("pass" %in% names(tbl)) {
-      tbl$pass <- sprintf(
-        '<span class="ui mini %s label">%s</span>',
-        ifelse(tbl$pass == "Pass", "green", "red"),
-        htmltools::htmlEscape(tbl$pass)
-      )
-    }
-    DT::datatable(
-      tbl,
-      rownames = FALSE,
-      class = "compact stripe hover odap-check-table",
-      escape = setdiff(seq_along(tbl), which(names(tbl) == "pass")),
-      options = list(
-        pageLength = 5,
-        searching = FALSE,
-        lengthChange = FALSE,
-        dom = "tip"
-      )
-    )
+    validation_datatable(translated_validation_table(results, i18n), i18n)
   })
 
   grouping_dropdowns <- setup_grouping_dropdowns(selected_grouping_vars, data_in, ns = session$ns)
@@ -609,6 +593,42 @@ validation_message_ui <- function(type, icon, header, items = NULL, next_step = 
   )
 }
 
+#' Data check results as a table
+#'
+#' @param tbl Output of [translated_validation_table()].
+#' @param i18n Translator object.
+#' @return A DT widget: check names start with a capital, the result is a
+#'   green or red label, and the table controls follow the language.
+#' @noRd
+validation_datatable <- function(tbl, i18n) {
+  # Check names start with a capital ("check populations" reads as a heading)
+  check_col <- which(names(tbl) == i18n$t("Check"))
+  tbl[[check_col]] <- paste0(toupper(substr(tbl[[check_col]], 1, 1)), substring(tbl[[check_col]], 2))
+  # The result as a coloured label; every other column stays escaped
+  result_col <- which(names(tbl) == i18n$t("Result"))
+  tbl[[result_col]] <- sprintf(
+    '<span class="ui mini %s label">%s</span>',
+    ifelse(tbl[[result_col]] == i18n$t("Pass"), "green", "red"),
+    htmltools::htmlEscape(tbl[[result_col]])
+  )
+  DT::datatable(
+    tbl,
+    rownames = FALSE,
+    class = "compact stripe hover odap-check-table",
+    escape = -result_col,
+    options = list(
+      pageLength = 5,
+      searching = FALSE,
+      lengthChange = FALSE,
+      dom = "tip",
+      language = list(
+        info = i18n$t("Showing _START_ to _END_ of _TOTAL_ entries"),
+        paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next"))
+      )
+    )
+  )
+}
+
 #' Validation results as a table in the selected language
 #'
 #' @param results Validation results (`check`, `message`, `pass`, optionally
@@ -620,7 +640,7 @@ validation_message_ui <- function(type, icon, header, items = NULL, next_step = 
 #' @return Data frame with translated check names, messages and results, and
 #'   translated column names.
 #' @noRd
-translated_validation_table <- function(results, i18n, templates, labels = NULL) {
+translated_validation_table <- function(results, i18n, templates = character(0), labels = NULL) {
   several <- ".id" %in% names(results) && length(unique(results$.id)) > 1
   # With several groups, only the failed checks are listed, by group
   if (several) {
@@ -704,32 +724,9 @@ render_translated_validation <- function(output, session, i18n, shared, template
     language_dep()
     results <- failures()
     if (is.null(results) || all(results$pass == "Pass")) return(NULL)
-    tbl <- translated_validation_table(results, i18n, templates, validation_group_labels(shared))
-    # Check names start with a capital ("check populations" reads as a heading)
-    check_col <- which(names(tbl) == i18n$t("Check"))
-    tbl[[check_col]] <- paste0(toupper(substr(tbl[[check_col]], 1, 1)), substring(tbl[[check_col]], 2))
-    # The result as a coloured label; every other column stays escaped
-    result_col <- which(names(tbl) == i18n$t("Result"))
-    tbl[[result_col]] <- sprintf(
-      '<span class="ui mini %s label">%s</span>',
-      ifelse(tbl[[result_col]] == i18n$t("Pass"), "green", "red"),
-      htmltools::htmlEscape(tbl[[result_col]])
-    )
-    DT::datatable(
-      tbl,
-      rownames = FALSE,
-      class = "compact stripe hover odap-check-table",
-      escape = -result_col,
-      options = list(
-        pageLength = 5,
-        searching = FALSE,
-        lengthChange = FALSE,
-        dom = "tip",
-        language = list(
-          info = i18n$t("Showing _START_ to _END_ of _TOTAL_ entries"),
-          paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next"))
-        )
-      )
+    validation_datatable(
+      translated_validation_table(results, i18n, templates, validation_group_labels(shared)),
+      i18n
     )
   })
 }

@@ -138,7 +138,15 @@ displayValidationResults <- function(results, i18n) {
     )
   } else {
     failed_checks <- results[results$pass != "Pass", ]
-    messages <- unique(vapply(toTitleCase(failed_checks$message), i18n$t, character(1), USE.NAMES = FALSE))
+    # Translated when the message (or its title-case form, used by older
+    # translation keys) has a translation, otherwise shown as written
+    messages <- unique(vapply(failed_checks$message, function(msg) {
+      translated <- translate_messages(msg, i18n)
+      if (!identical(translated, msg)) return(translated)
+      key <- toTitleCase(msg)
+      translated <- suppressWarnings(i18n$t(key))
+      if (!identical(translated, key)) translated else msg
+    }, character(1), USE.NAMES = FALSE))
     validation_message_ui(
       "negative", "times circle", i18n$t("The data cannot be estimated yet"),
       items = data.frame(message = messages, groups = NA_character_, stringsAsFactors = FALSE),
