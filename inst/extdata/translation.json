@@ -4176,19 +4176,19 @@
             "es": "Las tablas modelo describen patrones típicos de mortalidad por edad para cada nivel de mortalidad. Las familias de Coale-Demeny (Oeste, Norte, Sur, Este) y las familias de las Naciones Unidas para países en desarrollo (General, Latinoamericana, Chilena, Asia del Sur, Lejano Oriente) son las de MortPak, extendidas a esperanzas de vida altas y graduadas por edad simple (MortCast)."
         },
         {
-            "en": "Finds the two levels of the family whose indicator (e0, 1q0, 5q0, 45q15 or 35q15) brackets the value given and interpolates their death rates on a log scale.",
-            "fr": "Trouve les deux niveaux de la famille dont l'indicateur (e0, 1q0, 5q0, 45q15 ou 35q15) encadre la valeur donnée et interpole leurs taux de mortalité sur une échelle logarithmique.",
-            "es": "Busca los dos niveles de la familia cuyo indicador (e0, 1q0, 5q0, 45q15 o 35q15) rodea el valor dado e interpola sus tasas de mortalidad en escala logarítmica."
+            "en": "Finds the two levels of the family whose indicator (e0, 1q0, 5q0, 45q15 or 35q15) brackets the value given and interpolates their death rates on a log scale, so that the table's indicator equals the value, as in MortPak.",
+            "fr": "Trouve les deux niveaux de la famille dont l'indicateur (e0, 1q0, 5q0, 45q15 ou 35q15) encadre la valeur donnée et interpole leurs taux de mortalité sur une échelle logarithmique, de sorte que l'indicateur de la table soit égal à la valeur, comme dans MortPak.",
+            "es": "Busca los dos niveles de la familia cuyo indicador (e0, 1q0, 5q0, 45q15 o 35q15) rodea el valor dado e interpola sus tasas de mortalidad en escala logarítmica, de modo que el indicador de la tabla sea igual al valor, como en MortPak."
         },
         {
-            "en": "Combines child mortality (1q0, 5q0 or both) with adult mortality (45q15 or 35q15): the adult ages come from the table matching the adult value, and ages 0-14 are fitted to the child values with MortPak's BESTFT procedure.",
-            "fr": "Combine la mortalité des enfants (1q0, 5q0 ou les deux) avec la mortalité adulte (45q15 ou 35q15) : les âges adultes proviennent de la table correspondant à la valeur adulte, et les âges 0-14 sont ajustés aux valeurs des enfants avec la procédure BESTFT de MortPak.",
-            "es": "Combina la mortalidad en la niñez (1q0, 5q0 o ambos) con la mortalidad adulta (45q15 o 35q15): las edades adultas provienen de la tabla que corresponde al valor adulto, y las edades 0-14 se ajustan a los valores de la niñez con el procedimiento BESTFT de MortPak."
+            "en": "Combines child mortality (1q0, 5q0 or both) with adult mortality (45q15 or 35q15): the adult ages come from the table matching the adult value, and ages 0-14 are fitted to the child values with MortPak's BESTFT procedure. The table keeps the values given, as in MortPak.",
+            "fr": "Combine la mortalité des enfants (1q0, 5q0 ou les deux) avec la mortalité adulte (45q15 ou 35q15) : les âges adultes proviennent de la table correspondant à la valeur adulte, et les âges 0-14 sont ajustés aux valeurs des enfants avec la procédure BESTFT de MortPak. La table conserve les valeurs données, comme dans MortPak.",
+            "es": "Combina la mortalidad en la niñez (1q0, 5q0 o ambos) con la mortalidad adulta (45q15 o 35q15): las edades adultas provienen de la tabla que corresponde al valor adulto, y las edades 0-14 se ajustan a los valores de la niñez con el procedimiento BESTFT de MortPak. La tabla conserva los valores dados, como en MortPak."
         },
         {
-            "en": "The summary shows each table's e0, 1q0, 5q0, 45q15 and 35q15. They can differ slightly from the values given, because levels are interpolated and the tables are graduated to single years of age.",
-            "fr": "Le résumé montre les e0, 1q0, 5q0, 45q15 et 35q15 de chaque table. Ils peuvent différer légèrement des valeurs données, car les niveaux sont interpolés et les tables graduées par année d'âge.",
-            "es": "El resumen muestra e0, 1q0, 5q0, 45q15 y 35q15 de cada tabla. Pueden diferir ligeramente de los valores dados, porque los niveles se interpolan y las tablas se gradúan por edad simple."
+            "en": "The summary shows each table's e0, 1q0, 5q0, 45q15 and 35q15. The values given are kept; the other indicators follow from the model pattern.",
+            "fr": "Le résumé montre les e0, 1q0, 5q0, 45q15 et 35q15 de chaque table. Les valeurs données sont conservées ; les autres indicateurs découlent du profil type.",
+            "es": "El resumen muestra e0, 1q0, 5q0, 45q15 y 35q15 de cada tabla. Los valores dados se conservan; los demás indicadores se derivan del patrón modelo."
         },
         {
             "en": "The abridged table (0, 1-4, 5-9, ...) is computed from the single-age table, so both describe the same mortality.",

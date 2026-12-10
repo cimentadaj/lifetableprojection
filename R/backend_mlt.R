@@ -178,17 +178,17 @@ mlt_match_levels <- function(type, Sex, indicator, a0rule = "cd") {
   out
 }
 
-#' Single-age model life table matching one indicator (MATCH)
-#'
-#' Same arguments and result as the vendored
-#' `lt_model_cdun_match_single()`, and the same calculation: the two model
-#' life tables whose levels bracket the value, interpolated in log m(x).
-#' The levels come from `mlt_match_levels()`, so a file of thousands of
-#' tables does not recompute them for each one. A test checks the result is
-#' identical to the vendored function's.
+#' Tolerance of MATCH on each indicator: how far the indicator of the table
+#' built may be from the value asked for
 #' @noRd
-mlt_match_single <- function(type, indicator, value, radix = 1e+05, a0rule = "cd", Sex = "m",
-                             IMR = NA, mod = TRUE, SRB = 1.05, OAnew = 130) {
+MLT_MATCH_TOLERANCE <- c(e0 = 1e-6, `1q0` = 1e-9, `5q0` = 1e-9, `45q15` = 1e-9, `35q15` = 1e-9)
+
+#' The two model life tables whose levels bracket a value, for MATCH
+#'
+#' @return List with `mx` (a two-column matrix of m(x) by age: the lower and
+#'   the higher level), `levels` (their two levels) and `region`.
+#' @noRd
+mlt_match_bracket <- function(type, Sex, indicator, value, a0rule = "cd") {
   levels <- mlt_match_levels(type, Sex, indicator, a0rule)
   mlts <- levels$mlts
   lvls <- levels$lvls
@@ -202,10 +202,111 @@ mlt_match_single <- function(type, indicator, value, radix = 1e+05, a0rule = "cd
   mlt_match <- mlts[mlts$level %in% c(lvls[c(lower, higher)]), c("level", "age", "mx")]
   mlt_match <- stats::reshape(mlt_match, direction = "wide", timevar = "level",
                               idvar = "age", sep = "_")
-  pct_val <- (value - lvls[lower]) / (lvls[higher] - lvls[lower])
-  mx_hat <- exp((1.0 - pct_val) * log(mlt_match[, 2]) + pct_val * log(mlt_match[, 3]))
-  DemoTools::lt_single_mx(nMx = mx_hat, Sex = Sex, a0rule = a0rule, OAG = TRUE, OAnew = OAnew,
-                          radix = radix, region = levels$region, IMR = IMR, mod = mod, SRB = SRB)
+  list(mx = as.matrix(mlt_match[, 2:3]), levels = lvls[c(lower, higher)], region = levels$region)
+}
+
+#' Single-age model life table matching one indicator (MATCH)
+#'
+#' Same arguments and result as the vendored `lt_model_cdun_match_single()`,
+#' and the same model: the two model life tables whose levels bracket the
+#' value, interpolated in log m(x). The vendored function places the value
+#' between the two levels linearly, so the table it builds misses the value
+#' (by up to 0.1 years of e0, or 2% of 45q15). Here the interpolation weight
+#' is solved for, so that the indicator of the table built equals the value,
+#' as MortPak's MATCH does. The levels come from `mlt_match_levels()`, so a
+#' file of thousands of tables does not recompute them for each one.
+#'
+#' @param tol Tolerance on the indicator (default `MLT_MATCH_TOLERANCE`).
+#' @noRd
+mlt_match_single <- function(type, indicator, value, radix = 1e+05, a0rule = "cd", Sex = "m",
+                             IMR = NA, mod = TRUE, SRB = 1.05, OAnew = 130,
+                             tol = MLT_MATCH_TOLERANCE[[indicator]]) {
+  mlt_match_solve(type, indicator, value, radix = radix, a0rule = a0rule, Sex = Sex, IMR = IMR,
+                  mod = mod, SRB = SRB, OAnew = OAnew, tol = tol)$table
+}
+
+#' MATCH, with the interpolation weight it found
+#'
+#' @return List with `table` (the life table), `weight` (the interpolation
+#'   weight, 0 at the lower level and 1 at the higher) and `levels` (the two
+#'   levels).
+#' @noRd
+mlt_match_solve <- function(type, indicator, value, radix = 1e+05, a0rule = "cd", Sex = "m",
+                            IMR = NA, mod = TRUE, SRB = 1.05, OAnew = 130,
+                            tol = MLT_MATCH_TOLERANCE[[indicator]]) {
+  bracket <- mlt_match_bracket(type, Sex, indicator, value, a0rule)
+  build <- function(p) {
+    mx_hat <- exp((1.0 - p) * log(bracket$mx[, 1]) + p * log(bracket$mx[, 2]))
+    DemoTools::lt_single_mx(nMx = mx_hat, Sex = Sex, a0rule = a0rule, OAG = TRUE, OAnew = OAnew,
+                            radix = radix, region = bracket$region, IMR = IMR, mod = mod, SRB = SRB)
+  }
+  tables <- list()
+  p <- mlt_match_weight(
+    function(p) {
+      lt <- build(p)
+      tables[[as.character(p)]] <<- lt
+      mlt_indicators(lt)[[indicator]] - value
+    },
+    f0 = bracket$levels[1] - value, f1 = bracket$levels[2] - value, tol = tol
+  )
+  list(table = tables[[as.character(p)]] %||% build(p), weight = p, levels = bracket$levels)
+}
+
+#' Value to give the vendored MortPak functions so that their MATCH builds
+#' the table that matches `value`
+#'
+#' The vendored `lt_model_cdun_match_single()` (which the vendored COMBIN
+#' calls for the adult ages) places its value between the two levels
+#' linearly. Giving it the level at the weight `mlt_match_solve()` found makes
+#' it build the table whose indicator equals `value`.
+#' @noRd
+mlt_match_vendor_value <- function(type, indicator, value, Sex) {
+  solved <- mlt_match_solve(type, indicator, value, Sex = Sex)
+  solved$levels[1] + solved$weight * (solved$levels[2] - solved$levels[1])
+}
+
+#' Interpolation weight between two model life tables that gives the value
+#'
+#' Regula falsi (Illinois variant) on `[0, 1]`: the indicator is almost
+#' linear in the weight, so it takes two or three life tables. The levels are
+#' the indicator of the two tables themselves (`f(0)` and `f(1)`), so the
+#' value is always between them.
+#'
+#' @param f Function of the weight: indicator of the table minus the value.
+#' @param f0,f1 `f(0)` and `f(1)`.
+#' @param tol Tolerance on `f`.
+#' @return The weight, between 0 and 1.
+#' @noRd
+mlt_match_weight <- function(f, f0, f1, tol, max_iter = 50) {
+  if (abs(f0) <= tol) return(0)
+  if (abs(f1) <= tol) return(1)
+  if (sign(f0) == sign(f1)) {
+    stop("The value is not between the levels of the two model life tables")
+  }
+  a <- 0
+  b <- 1
+  fa <- f0
+  fb <- f1
+  side <- 0
+  for (i in seq_len(max_iter)) {
+    p <- (a * fb - b * fa) / (fb - fa)
+    fp <- f(p)
+    if (abs(fp) <= tol) {
+      return(p)
+    }
+    if (sign(fp) == sign(fb)) {
+      b <- p
+      fb <- fp
+      if (side == -1) fa <- fa / 2
+      side <- -1
+    } else {
+      a <- p
+      fa <- fp
+      if (side == 1) fb <- fb / 2
+      side <- 1
+    }
+  }
+  p
 }
 
 #' Range of an indicator in a family and sex
@@ -241,6 +342,55 @@ mlt_check_table <- function(lt) {
     stop("The values given do not fit together: they give a life table with probabilities of dying outside 0-1. Check that the child and adult mortality values are consistent")
   }
   invisible(TRUE)
+}
+
+#' Keep the values COMBIN spliced in its single-age table
+#'
+#' The vendored COMBIN splices an abridged table (1q0 and 4q1 from the values
+#' given, 5q5 and 5q10 from BESTFT, and from age 15 the table matching the
+#' adult value) and graduates it to single ages with
+#' `DemoTools::lt_abridged2single()`, which does not keep the abridged
+#' probabilities: 45q15 moves by up to 0.004 and 5q0 by 0.001. MortPak's
+#' COMBIN keeps them. Here m(x) is scaled within each age group 1-4 (when 5q0
+#' is given) and 15-19 to 75-79 so that the probabilities of dying in the
+#' group are again the spliced ones; the graduated pattern within each group
+#' stays. From age 80 the vendored table is kept (its old ages are
+#' extrapolated).
+#'
+#' @param single Single-age table from `lt_model_cdun_combin_single()`.
+#' @param family,sex_code Family and sex (`"f"` / `"m"`).
+#' @param q1,q5 1q0 and 5q0 (`q5` may be `NULL`).
+#' @param adult_indicator,adult_value Adult indicator and value.
+#' @return The single-age life table.
+#' @noRd
+mlt_combin_calibrate <- function(single, family, sex_code, q1, q5, adult_indicator, adult_value) {
+  single <- as.data.frame(single)
+  adult <- mlt_match_single(type = family, Sex = sex_code, indicator = adult_indicator,
+                            value = adult_value, OAnew = 130)
+  adult <- DemoTools::lt_single2abridged(lx = adult$lx, nLx = adult$nLx, ex = adult$ex)
+  starts <- seq(15, 75, 5)
+  width <- rep(5, length(starts))
+  target <- adult$nqx[match(starts, adult$Age)]
+  if (!is.null(q5)) {
+    starts <- c(1, starts)
+    width <- c(4, width)
+    target <- c(1 - (1 - q5) / (1 - q1), target)
+  }
+  mx <- single$nMx
+  for (j in seq_along(starts)) {
+    idx <- which(single$Age >= starts[j] & single$Age < starts[j] + width[j])
+    if (length(idx) != width[j] || anyNA(mx[idx]) || any(mx[idx] <= 0)) next
+    # lt_single_mx() takes q(x) = m(x) / (1 + m(x) / 2) above age 0
+    gap <- function(k) 1 - prod((1 - k * mx[idx] / 2) / (1 + k * mx[idx] / 2)) - target[j]
+    upper <- 1.999 / max(mx[idx])
+    if (!is.finite(target[j]) || gap(upper) < 0) next
+    mx[idx] <- mx[idx] * stats::uniroot(gap, c(1e-6, upper), tol = 1e-12)$root
+  }
+  region <- if (startsWith(family, "CD_")) tolower(substr(family, 4, 4)) else "w"
+  as.data.frame(DemoTools::lt_single_mx(
+    nMx = mx, Age = single$Age, Sex = sex_code, a0rule = "cd", region = region, IMR = q1,
+    mod = TRUE, SRB = 1.05, OAG = TRUE
+  ))
 }
 
 #' Build one model life table
@@ -288,10 +438,19 @@ mlt_table <- function(family, sex, method = "match", indicator = "e0", value = N
     mlt_check_value(family, sex, adult_indicator, adult_value)
     if (!is.null(q5)) mlt_check_value(family, sex, "5q0", q5)
     if (!is.null(q1)) mlt_check_value(family, sex, "1q0", q1)
+    # The vendored COMBIN matches the adult value, and with 5q0 alone gets
+    # 1q0 from a table matching 5q0, with the vendored MATCH, which misses
+    # its value (see mlt_match_single()). Both are done exactly here.
+    if (is.null(q1)) {
+      q1 <- mlt_match_single(type = family, Sex = sex_code, indicator = "5q0", value = q5)$nqx[1]
+    }
     single <- lt_model_cdun_combin_single(
-      type = family, Sex = sex_code, q1 = q1 %||% NA, q5 = q5 %||% NA,
-      indicator_adult = adult_indicator, value_adult = adult_value, OAnew = open_age
+      type = family, Sex = sex_code, q1 = q1, q5 = q5 %||% NA,
+      indicator_adult = adult_indicator,
+      value_adult = mlt_match_vendor_value(family, adult_indicator, adult_value, sex_code),
+      OAnew = open_age
     )
+    single <- mlt_combin_calibrate(single, family, sex_code, q1, q5, adult_indicator, adult_value)
   } else {
     stop("method should be 'match' or 'combin'")
   }

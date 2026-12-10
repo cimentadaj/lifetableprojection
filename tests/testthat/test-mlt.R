@@ -1,6 +1,6 @@
 # Model life tables (T8): MATCH and COMBIN on MortCast's single-age tables,
-# through Sara Hertog's MortPak implementation (R/vendor_mortpak_mlt.R).
-# These are self-consistency checks; Mortpak outputs are still needed (T10).
+# through the MortPak implementation in R/vendor_mortpak_mlt.R. The last
+# tests compare them with MortPak's own MATCH and COMBIN output (T10).
 
 mlt_level_near <- function(family, sex, e0) {
   lk <- as.data.frame(MortCast::MLT1Ylookup)
@@ -29,17 +29,16 @@ test_that("MATCH reaches the value asked for, on every indicator", {
     rng <- mlt_range("UN_General", "male", indicator)
     value <- rng[1] + 0.4 * diff(rng)
     res <- mlt_table("UN_General", "male", "match", indicator, value)
-    tol <- if (identical(indicator, "e0")) 0.1 else 0.001
-    expect_lt(abs(res$achieved[[indicator]] - value), tol, label = indicator)
+    expect_lte(abs(res$achieved[[indicator]] - value), MLT_MATCH_TOLERANCE[[indicator]], label = indicator)
   }
 })
 
-test_that("matching on e0, or on that table's 5q0 or 45q15, gives nearly the same table", {
+test_that("matching on e0, or on that table's 5q0 or 45q15, gives the same table", {
   a <- mlt_table("CD_West", "female", "match", "e0", 63.4)
   b <- mlt_table("CD_West", "female", "match", "5q0", a$achieved[["5q0"]])
   c <- mlt_table("CD_West", "female", "match", "45q15", a$achieved[["45q15"]])
-  expect_lt(abs(b$achieved[["e0"]] - a$achieved[["e0"]]), 0.15)
-  expect_lt(abs(c$achieved[["e0"]] - a$achieved[["e0"]]), 0.15)
+  expect_lt(abs(b$achieved[["e0"]] - a$achieved[["e0"]]), 1e-6)
+  expect_lt(abs(c$achieved[["e0"]] - a$achieved[["e0"]]), 1e-6)
 })
 
 test_that("COMBIN fed the child and adult values of a MATCH table rebuilds it", {
@@ -58,13 +57,12 @@ test_that("COMBIN works with 1q0, 5q0 or both, and keeps the values given", {
   q1_only <- run(q1 = 0.05)
   q5_only <- run(q5 = 0.08)
   both <- run(q1 = 0.05, q5 = 0.08)
-  # The graduation to single ages moves 5q0 by up to about 0.0002
-  expect_lt(abs(q1_only$achieved[["1q0"]] - 0.05), 1e-4)
-  expect_lt(abs(q5_only$achieved[["5q0"]] - 0.08), 5e-4)
-  expect_lt(abs(both$achieved[["1q0"]] - 0.05), 1e-4)
-  expect_lt(abs(both$achieved[["5q0"]] - 0.08), 5e-4)
+  expect_lt(abs(q1_only$achieved[["1q0"]] - 0.05), 1e-9)
+  expect_lt(abs(q5_only$achieved[["5q0"]] - 0.08), 1e-9)
+  expect_lt(abs(both$achieved[["1q0"]] - 0.05), 1e-9)
+  expect_lt(abs(both$achieved[["5q0"]] - 0.08), 1e-9)
   for (res in list(q1_only, q5_only, both)) {
-    expect_lt(abs(res$achieved[["35q15"]] - 0.12), 0.002)
+    expect_lt(abs(res$achieved[["35q15"]] - 0.12), 1e-8)
   }
 })
 
@@ -252,11 +250,11 @@ test_that("low mortality is reached too, for MATCH and COMBIN", {
       for (case in cases) {
         value <- as.numeric(case[2])
         res <- expect_silent(mlt_table(family, sex, "match", case[1], value))
-        tol <- if (identical(case[1], "e0")) 0.1 else max(0.0005, 0.05 * value)
-        expect_lt(abs(res$achieved[[case[1]]] - value), tol, label = paste(family, sex, case[1]))
+        expect_lte(abs(res$achieved[[case[1]]] - value), MLT_MATCH_TOLERANCE[[case[1]]],
+                   label = paste(family, sex, case[1]))
       }
       cb <- mlt_table(family, sex, "combin", q1 = 0.003, q5 = 0.004, adult_indicator = "45q15", adult_value = 0.05)
-      expect_lt(abs(cb$achieved[["45q15"]] - 0.05), 0.001, label = paste(family, sex, "COMBIN"))
+      expect_lt(abs(cb$achieved[["45q15"]] - 0.05), 1e-8, label = paste(family, sex, "COMBIN"))
       expect_gt(cb$achieved[["e0"]], 78)
     }
   }
@@ -308,7 +306,7 @@ test_that("an uploaded file gives one life table per row, named by its other col
   res <- run_mlt(up$requests, "match", "CD_West", "e0")
   expect_equal(nrow(res$failed), 0)
   expect_equal(nrow(res$summary), 8)
-  expect_lt(max(abs(res$summary$e0 - mlt_upload_example$e0)), 0.1)
+  expect_lt(max(abs(res$summary$e0 - mlt_upload_example$e0)), 1e-6)
   # The same values typed in the table give the same tables
   typed <- run_mlt(data.frame(Name = up$requests$Name, Sex = up$requests$Sex, value = up$requests$value),
                    "match", "CD_West", "e0")
@@ -366,12 +364,12 @@ test_that("Uganda districts: the e0, 5q0 and 45q15 files build MATCH and COMBIN 
   expect_equal(national$name_columns, "Year")
   res <- run_mlt(national$requests, "match", "CD_North", "e0")
   expect_equal(nrow(res$failed), 0)
-  expect_lt(max(abs(res$summary$e0 - national$requests$value)), 0.1)
+  expect_lt(max(abs(res$summary$e0 - national$requests$value)), 1e-6)
   # 5q0 by sex; the Total rows (both sexes) are reported as not built
   child <- mlt_requests_from_upload(q5[q5$district_code == 0, ], "match", "5q0")
   res5 <- run_mlt(child$requests, "match", "CD_North", "5q0")
   expect_equal(nrow(res5$failed), sum(q5$district_code == 0 & q5$Sex == "Total"))
-  expect_lt(max(abs(res5$summary$q5 - child$requests$value[!is.na(child$requests$Sex)])), 0.005)
+  expect_lt(max(abs(res5$summary$q5 - child$requests$value[!is.na(child$requests$Sex)])), 1e-8)
   # COMBIN on the two files merged by district, sex and year
   both <- merge(q5[q5$district_code %in% c(0, 101) & q5$Sex != "Total", c("district_name", "Sex", "Year", "q5")],
                 q45[, c("district_name", "Sex", "Year", "q1560")], by = c("district_name", "Sex", "Year"))
@@ -379,8 +377,8 @@ test_that("Uganda districts: the e0, 5q0 and 45q15 files build MATCH and COMBIN 
   resc <- run_mlt(combin$requests, "combin", "CD_North", adult_indicator = "45q15")
   expect_gt(nrow(resc$summary), 100)
   built <- match(resc$summary$Name, combin$requests$Name)
-  expect_lt(max(abs(resc$summary$q5 - combin$requests$q5[built])), 0.005)
-  expect_lt(max(abs(resc$summary$q45_15 - combin$requests$adult[built])), 0.005)
+  expect_lt(max(abs(resc$summary$q5 - combin$requests$q5[built])), 1e-8)
+  expect_lt(max(abs(resc$summary$q45_15 - combin$requests$adult[built])), 1e-8)
 })
 
 test_that("many tables that could not be built are listed once per reason", {
@@ -403,22 +401,106 @@ test_that("many tables that could not be built are listed once per reason", {
   expect_match(mlt_failed_lines(out, fr)[1], "^45q15 sort de la plage de cette famille de tables types pour ce sexe \\(0.0000 à 0.7105\\)")
 })
 
-test_that("MATCH with cached levels gives the vendored function's tables exactly", {
+test_that("MATCH hits the value on every family, sex and indicator, across the range", {
   for (family in MLT_FAMILIES) {
     for (sex in c("f", "m")) {
       for (indicator in names(MLT_INDICATORS)) {
         rng <- mlt_range(family, if (sex == "f") "female" else "male", indicator)
-        # Inside the range, at both ends and on a model life table's level
         lvls <- mlt_match_levels(family, sex, indicator)$lvls
-        values <- c(rng[1] + diff(rng) * c(0.001, 0.37, 0.999), lvls[5])
-        for (value in values) {
-          expect_identical(
-            mlt_match_single(type = family, Sex = sex, indicator = indicator, value = value, OAnew = 110),
-            lt_model_cdun_match_single(type = family, Sex = sex, indicator = indicator, value = value, OAnew = 110),
-            label = paste(family, sex, indicator, value)
-          )
+        # Both ends of the range, inside it, on a model life table's level and
+        # halfway between two levels
+        values <- c(rng, rng[1] + diff(rng) * c(0.001, 0.37, 0.999), lvls[5], mean(lvls[10:11]))
+        for (open_age in c(85, 130)) {
+          for (value in values) {
+            label <- paste(family, sex, indicator, value, open_age)
+            solved <- mlt_match_solve(type = family, Sex = sex, indicator = indicator, value = value, OAnew = open_age)
+            expect_lte(abs(mlt_indicators(solved$table)[[indicator]] - value),
+                       MLT_MATCH_TOLERANCE[[indicator]], label = label)
+            expect_true(solved$weight >= 0 && solved$weight <= 1, label = label)
+            expect_equal(max(solved$table$Age), open_age, label = label)
+          }
         }
       }
+    }
+  }
+})
+
+test_that("the vendored MATCH builds the same table when given the solved level", {
+  # COMBIN calls the vendored MATCH for the adult ages, with this value
+  for (family in c("CD_North", "UN_General")) {
+    for (sex in c("f", "m")) {
+      for (indicator in c("45q15", "35q15", "5q0")) {
+        rng <- mlt_range(family, if (sex == "f") "female" else "male", indicator)
+        value <- rng[1] + 0.37 * diff(rng)
+        vendor_value <- mlt_match_vendor_value(family, indicator, value, sex)
+        expect_false(isTRUE(all.equal(vendor_value, value)))
+        vendored <- lt_model_cdun_match_single(type = family, Sex = sex, indicator = indicator,
+                                               value = vendor_value, OAnew = 130)
+        ours <- mlt_match_single(type = family, Sex = sex, indicator = indicator, value = value, OAnew = 130)
+        expect_lt(abs(mlt_indicators(vendored)[[indicator]] - value), 1e-8, label = paste(family, sex, indicator))
+        expect_lt(max(abs(vendored$lx - ours$lx)), 1e-6, label = paste(family, sex, indicator))
+      }
+    }
+  }
+})
+
+test_that("COMBIN keeps its graduated pattern and changes only ages 1-4 and 15-79", {
+  for (family in c("CD_North", "UN_General")) {
+    sex <- if (identical(family, "CD_North")) "m" else "f"
+    raw <- as.data.frame(lt_model_cdun_combin_single(
+      type = family, Sex = sex, q1 = 0.06, q5 = 0.09, indicator_adult = "45q15",
+      value_adult = mlt_match_vendor_value(family, "45q15", 0.3, sex), OAnew = 110
+    ))
+    cal <- mlt_combin_calibrate(raw, family, sex, 0.06, 0.09, "45q15", 0.3)
+    ratio <- cal$nMx / raw$nMx
+    changed <- raw$Age %in% c(1:4, 15:79)
+    expect_equal(ratio[!changed], rep(1, sum(!changed)), tolerance = 1e-12, label = family)
+    expect_lt(max(abs(ratio[changed] - 1)), 0.02, label = family)
+    # One factor per age group: the shape within each group is the graduated one
+    groups <- split(ratio[changed], c(rep(1, 4), rep(2:14, each = 5)))
+    expect_true(all(vapply(groups, function(g) diff(range(g)) < 1e-12, logical(1))), label = family)
+    expect_lt(abs(mlt_indicators(cal)[["45q15"]] - 0.3), 1e-9)
+    expect_lt(abs(mlt_indicators(cal)[["5q0"]] - 0.09), 1e-12)
+  }
+})
+
+test_that("MATCH and COMBIN agree with MortPak's own output", {
+  # MortPak MATCH and COMBIN output for WPP 2024 life tables of 2015: MATCH on
+  # male e0 and on female 45q15 (Coale-Demeny West), COMBIN for a high and a
+  # low mortality country. MortPak works with abridged tables of its own; the
+  # app builds single-age tables from MortCast's, so the matched values are
+  # the same and the rest of the table differs a little.
+  ref <- utils::read.csv(testthat::test_path("fixtures", "mortpak_mlt_reference.csv"), check.names = FALSE)
+  ages <- c(0, 1, seq(5, 80, 5))
+  for (i in seq_len(nrow(ref))) {
+    r <- ref[i, ]
+    label <- paste(r$case, r$method, r$sex)
+    res <- if (r$method == "match") {
+      mlt_table(r$family, r$sex, "match", r$indicator, r$value)
+    } else {
+      mlt_table(r$family, r$sex, "combin", q1 = r$in_1q0, q5 = r$in_5q0,
+                adult_indicator = "45q15", adult_value = r$in_45q15)
+    }
+    q <- unname(unlist(r[paste0("qx_", ages)]))
+    e <- unname(unlist(r[paste0("ex_", ages)]))
+    l <- cumprod(c(1, 1 - q))
+    mortpak <- c(e0 = e[1], `1q0` = q[1], `5q0` = 1 - l[3], `45q15` = 1 - l[ages == 60] / l[ages == 15])
+    got <- res$achieved[names(mortpak)]
+    ab <- res$abridged[match(ages, res$abridged$Age), ]
+    if (r$method == "match") {
+      # The value matched, as MortPak (whose own e0 is within 1e-5 of the value)
+      expect_lt(abs(got[[r$indicator]] - mortpak[[r$indicator]]), 1e-4, label = label)
+      expect_lt(max(abs(got[c("1q0", "5q0", "45q15")] - mortpak[c("1q0", "5q0", "45q15")])), 2e-4, label = label)
+      expect_lt(abs(got[["e0"]] - mortpak[["e0"]]), 0.06, label = label)
+      expect_lt(max(abs(ab$nqx / q - 1)), 0.015, label = label)
+      expect_lt(max(abs(ab$ex - e)), 0.06, label = label)
+    } else {
+      # The values given are kept, as MortPak does; ages 5-14 (from BESTFT)
+      # differ most, by up to 0.6%
+      expect_lt(max(abs(got[c("1q0", "5q0", "45q15")] - c(r$in_1q0, r$in_5q0, r$in_45q15))), 1e-8, label = label)
+      expect_lt(abs(got[["e0"]] - mortpak[["e0"]]), 0.02, label = label)
+      expect_lt(max(abs(ab$nqx / q - 1)), 0.01, label = label)
+      expect_lt(max(abs(ab$ex - e)), 0.02, label = label)
     }
   }
 })
@@ -436,7 +518,7 @@ test_that("building many tables reports its progress", {
   expect_true(all(vapply(calls, `[`, numeric(1), 2) == 250))
   expect_lte(length(calls), 101)
   expect_equal(nrow(res$summary), 250)
-  expect_lt(max(abs(res$summary$e0 - req$value)), 0.1)
+  expect_lt(max(abs(res$summary$e0 - req$value)), 1e-6)
   # The tables are bound as before: a data frame, rows numbered from 1
   expect_s3_class(res$single, "data.frame")
   expect_false(inherits(res$single, "tbl_df"))

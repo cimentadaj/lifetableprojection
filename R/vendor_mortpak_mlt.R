@@ -10,7 +10,9 @@
 #     roxygen does not document them or write their "@importFrom stats uniroot
 #     MortCast DemoTools" line into NAMESPACE.
 # Range checks, both-sex handling and output formatting live in the wrappers
-# in R/backend_mlt.R, not here.
+# in R/backend_mlt.R, not here. The wrappers also make MATCH and COMBIN keep
+# the values given, as MortPak does (mlt_match_single() and
+# mlt_combin_calibrate()), without changing the functions below.
 
 # ---- From lt_model_cdun_match_single.R (sarahertog/MortpakAbacusLegacyMLT@7f23b71) ----
 # model life table implementations

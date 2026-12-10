@@ -298,7 +298,7 @@ mlt_info_text <- function(params, n_tables) {
       sprintf("Number of life tables: %d", n_tables),
       "",
       "Files:",
-      "- mlt_summary.csv: the values asked for and the indicators of each life table built (e0, 1q0, 5q0, 45q15, 35q15). They can differ slightly from the values asked for because levels are interpolated.",
+      "- mlt_summary.csv: the values asked for and the indicators of each life table built (e0, 1q0, 5q0, 45q15, 35q15). The values asked for are kept.",
       "- mlt_single_age.csv: the life tables by single year of age.",
       "- mlt_abridged.csv: the abridged life tables (0, 1-4, 5-9, ...).",
       "- mlt_not_built.csv (when some rows failed): the rows that could not be built and why.",
@@ -403,12 +403,12 @@ mlt_module_server <- function(input, output, session) {
           shiny::p(i18n$t("Model life tables describe typical age patterns of mortality at each level of mortality. The Coale-Demeny families (West, North, South, East) and the United Nations families for developing countries (General, Latin American, Chilean, South Asian, Far East Asian) are those of MortPak, extended to high life expectancies and graduated to single years of age (MortCast).")),
           shiny::div(
             class = "ui relaxed divided list",
-            method_item("One indicator (MATCH)", "Finds the two levels of the family whose indicator (e0, 1q0, 5q0, 45q15 or 35q15) brackets the value given and interpolates their death rates on a log scale."),
-            method_item("Child and adult mortality (COMBIN)", "Combines child mortality (1q0, 5q0 or both) with adult mortality (45q15 or 35q15): the adult ages come from the table matching the adult value, and ages 0-14 are fitted to the child values with MortPak's BESTFT procedure.")
+            method_item("One indicator (MATCH)", "Finds the two levels of the family whose indicator (e0, 1q0, 5q0, 45q15 or 35q15) brackets the value given and interpolates their death rates on a log scale, so that the table's indicator equals the value, as in MortPak."),
+            method_item("Child and adult mortality (COMBIN)", "Combines child mortality (1q0, 5q0 or both) with adult mortality (45q15 or 35q15): the adult ages come from the table matching the adult value, and ages 0-14 are fitted to the child values with MortPak's BESTFT procedure. The table keeps the values given, as in MortPak.")
           ),
           shiny::h4(i18n$t("Reading the results")),
           shiny::tags$ul(
-            shiny::tags$li(i18n$t("The summary shows each table's e0, 1q0, 5q0, 45q15 and 35q15. They can differ slightly from the values given, because levels are interpolated and the tables are graduated to single years of age.")),
+            shiny::tags$li(i18n$t("The summary shows each table's e0, 1q0, 5q0, 45q15 and 35q15. The values given are kept; the other indicators follow from the model pattern.")),
             shiny::tags$li(i18n$t("The abridged table (0, 1-4, 5-9, ...) is computed from the single-age table, so both describe the same mortality."))
           ),
           shiny::h4(i18n$t("References")),
