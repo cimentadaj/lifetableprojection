@@ -393,6 +393,7 @@ test_that("diagnostics flag HIV adjustment and implausible estimates", {
   res <- run_orphanhood(kenya, standard = iussp_standard_aids, mac = 26.75, date_obs = 1999.64)
   notes <- orphanhood_diagnostics(res$estimates, res$params, kenya$Age)
   expect_true(any(grepl("adoption effect", notes)))
+  expect_true(any(grepl("ages 15 and over", notes)))
   expect_true(any(grepl("HIV/AIDS", notes)))
   expect_false(any(grepl("give no estimate", notes)))
   est <- res$estimates

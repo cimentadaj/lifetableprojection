@@ -2551,9 +2551,9 @@
             "es": "La edad media a la procreación sitúa las estimaciones en el tiempo y ajusta su nivel; use la edad media de las madres (o de los padres) en los nacimientos de las cohortes de encuestados."
         },
         {
-            "en": "Give less weight to estimates from respondents aged 5-9 and 10-14: orphans are often adopted and reported as having their parent alive, which makes mortality look lower.",
-            "fr": "Accordez moins de poids aux estimations des répondants âgés de 5-9 et 10-14 ans : les orphelins sont souvent adoptés et déclarés comme ayant leur parent en vie, ce qui fait paraître la mortalité plus faible.",
-            "es": "Dé menos peso a las estimaciones de los encuestados de 5-9 y 10-14 años: los huérfanos a menudo son adoptados y declarados con su progenitor con vida, lo que hace que la mortalidad parezca menor."
+            "en": "Give less weight to estimates from respondents under age 15: someone else usually answers for children, and adoption and fostering affect how the parent's survival is reported, so these estimates can be too low or too high. Estimates from respondents aged 15 and over are more robust.",
+            "fr": "Accordez moins de poids aux estimations des répondants de moins de 15 ans : une autre personne répond généralement pour les enfants, et l'adoption et le placement influent sur la déclaration de la survie du parent, si bien que ces estimations peuvent être trop basses ou trop élevées. Les estimations des répondants de 15 ans et plus sont plus robustes.",
+            "es": "Dé menos peso a las estimaciones de los encuestados menores de 15 años: otra persona suele responder por los niños, y la adopción y el acogimiento afectan a cómo se declara la supervivencia del progenitor, por lo que estas estimaciones pueden ser demasiado bajas o demasiado altas. Las estimaciones de los encuestados de 15 años y más son más robustas."
         },
         {
             "en": "Paternal orphanhood gives estimates for men; they are less reliable than the maternal ones.",
@@ -2711,9 +2711,9 @@
             "es": "Ajuste por VIH"
         },
         {
-            "en": "Estimates from respondents aged 5-9 and 10-14 often understate adult mortality, because orphans are frequently adopted and reported as having their parent alive (adoption effect).",
-            "fr": "Les estimations issues des répondants âgés de 5-9 et 10-14 ans sous-estiment souvent la mortalité adulte, car les orphelins sont fréquemment adoptés et déclarés comme ayant leur parent en vie (effet d'adoption).",
-            "es": "Las estimaciones de los encuestados de 5-9 y 10-14 años suelen subestimar la mortalidad adulta, porque los huérfanos a menudo son adoptados y declarados con su progenitor con vida (efecto de adopción)."
+            "en": "Estimates from respondents under age 15 are less robust than those from respondents aged 15 and over: someone else usually answers for children, and adoption and fostering affect how the parent's survival is reported (adoption effect). Prefer the estimates from ages 15 and over.",
+            "fr": "Les estimations issues des répondants de moins de 15 ans sont moins robustes que celles des répondants de 15 ans et plus : une autre personne répond généralement pour les enfants, et l'adoption et le placement influent sur la déclaration de la survie du parent (effet d'adoption). Privilégiez les estimations à partir de 15 ans.",
+            "es": "Las estimaciones de los encuestados menores de 15 años son menos robustas que las de los encuestados de 15 años y más: otra persona suele responder por los niños, y la adopción y el acogimiento afectan a cómo se declara la supervivencia del progenitor (efecto de adopción). Prefiera las estimaciones desde los 15 años."
         },
         {
             "en": "Paternal orphanhood estimates are less reliable than maternal ones, because fathers' ages at the birth of their children vary more.",
@@ -4466,9 +4466,9 @@
             "es": "Datos de ejemplo: encuesta de Irak 1997, madres y padres (IUSSP Tools for Demographic Estimation); Panamá 1977 y 1980, madres (ejemplo de MortIndEst); censo de Kenia 1999 con prevalencia del VIH, madres (IUSSP); y encuestas de Sudáfrica 2007 y 2016 con series de VIH, madres (Masquelier y Timaeus)."
         },
         {
-            "en": "Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored.",
-            "fr": "Ou les deux parents dans un même fichier : NotOrphanedMother et NotOrphanedFather (ou prop_mother_alive et prop_father_alive, ou les effectifs mother_alive et mother_not_alive, father_alive et father_not_alive). Le parent choisi à l'étape d'analyse détermine la colonne utilisée. Les groupes d'âges peuvent être des libellés comme 5-9, et les lignes de total sont ignorées.",
-            "es": "O ambos padres en un mismo archivo: NotOrphanedMother y NotOrphanedFather (o prop_mother_alive y prop_father_alive, o los recuentos mother_alive y mother_not_alive, father_alive y father_not_alive). El progenitor elegido en el paso de análisis determina la columna. Los grupos de edad pueden ser etiquetas como 5-9 y se ignoran las filas de total."
+            "en": "Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). With counts, the proportion is alive / (alive + not alive), so respondents whose parent's survival is not known are left out. The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored.",
+            "fr": "Ou les deux parents dans un même fichier : NotOrphanedMother et NotOrphanedFather (ou prop_mother_alive et prop_father_alive, ou les effectifs mother_alive et mother_not_alive, father_alive et father_not_alive). Avec des effectifs, la proportion est vivants / (vivants + décédés) : les répondants dont la survie du parent est inconnue sont exclus. Le parent choisi à l'étape d'analyse détermine la colonne utilisée. Les groupes d'âges peuvent être des libellés comme 5-9, et les lignes de total sont ignorées.",
+            "es": "O ambos padres en un mismo archivo: NotOrphanedMother y NotOrphanedFather (o prop_mother_alive y prop_father_alive, o los recuentos mother_alive y mother_not_alive, father_alive y father_not_alive). Con recuentos, la proporción es vivos / (vivos + fallecidos), por lo que se excluyen los encuestados cuya supervivencia del progenitor se desconoce. El progenitor elegido en el paso de análisis determina la columna. Los grupos de edad pueden ser etiquetas como 5-9 y se ignoran las filas de total."
         },
         {
             "en": "MACMother and MACFather: the mean ages of mothers and of fathers at childbearing, for a file with both parents (fathers are usually several years older).",

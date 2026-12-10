@@ -300,7 +300,7 @@ orphanhood_info_text <- function(params, n_groups = NULL) {
       sprintf("Analysis Date: %s", format(Sys.time(), "%Y-%m-%d %H:%M:%S")),
       if (!is.null(n_groups)) sprintf("Number of Groups: %d", n_groups),
       "",
-      "Note: estimates from respondents aged 5-9 and 10-14 often understate mortality (adoption effect)."
+      "Note: estimates from respondents under age 15 are less robust (answers given for children, adoption and fostering); prefer those from ages 15 and over."
     ),
     collapse = "\n"
   )
@@ -448,7 +448,7 @@ orphanhood_module_server <- function(input, output, session) {
           shiny::tags$ul(
             shiny::tags$li(i18n$t("Age (lower bound of the respondents' five-year age groups, e.g. 5, 10, ..., 45)")),
             shiny::tags$li(i18n$t("NotOrphaned (proportion of respondents whose mother, or father, is alive, between 0 and 1)")),
-            shiny::tags$li(i18n$t("Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored."))
+            shiny::tags$li(i18n$t("Or both parents in one file: NotOrphanedMother and NotOrphanedFather (or prop_mother_alive and prop_father_alive, or the counts mother_alive and mother_not_alive, father_alive and father_not_alive). With counts, the proportion is alive / (alive + not alive), so respondents whose parent's survival is not known are left out. The parent chosen in the analysis step picks the column. Age groups may be labels such as 5-9, and Total rows are ignored."))
           ),
           shiny::p(shiny::strong(i18n$t("Two censuses or surveys:"))),
           shiny::tags$ul(
@@ -500,7 +500,7 @@ orphanhood_module_server <- function(input, output, session) {
           shiny::tags$ul(
             shiny::tags$li(i18n$t("Each point is an estimate of 45q15 from one age group of respondents. With one census or survey, it is placed at the date it refers to: estimates from older respondents refer to earlier dates.")),
             shiny::tags$li(i18n$t("The mean age at childbearing locates the estimates in time and adjusts their level; use the mean age of mothers (or fathers) at the births of the respondents' cohorts.")),
-            shiny::tags$li(i18n$t("Give less weight to estimates from respondents aged 5-9 and 10-14: orphans are often adopted and reported as having their parent alive, which makes mortality look lower.")),
+            shiny::tags$li(i18n$t("Give less weight to estimates from respondents under age 15: someone else usually answers for children, and adoption and fostering affect how the parent's survival is reported, so these estimates can be too low or too high. Estimates from respondents aged 15 and over are more robust.")),
             shiny::tags$li(i18n$t("Paternal orphanhood gives estimates for men; they are less reliable than the maternal ones."))
           ),
           shiny::h4(i18n$t("References")),
