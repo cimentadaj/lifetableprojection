@@ -607,6 +607,8 @@ validation_datatable <- function(tbl, i18n) {
   tbl[[check_col]] <- paste0(toupper(substr(tbl[[check_col]], 1, 1)), substring(tbl[[check_col]], 2))
   # The result as a coloured label; every other column stays escaped
   result_col <- which(names(tbl) == i18n$t("Result"))
+  # Failed checks first, so they are never hidden on a later page
+  tbl <- tbl[order(tbl[[result_col]] == i18n$t("Pass")), , drop = FALSE]
   tbl[[result_col]] <- sprintf(
     '<span class="ui mini %s label">%s</span>',
     ifelse(tbl[[result_col]] == i18n$t("Pass"), "green", "red"),
@@ -618,16 +620,35 @@ validation_datatable <- function(tbl, i18n) {
     class = "compact stripe hover odap-check-table",
     escape = -result_col,
     options = list(
-      pageLength = 5,
+      pageLength = 10,
       searching = FALSE,
       lengthChange = FALSE,
-      dom = "tip",
+      # Page controls only when there is more than one page
+      dom = if (nrow(tbl) > 10) "tip" else "t",
       language = list(
         info = i18n$t("Showing _START_ to _END_ of _TOTAL_ entries"),
         paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next"))
       )
     )
   )
+}
+
+#' Show numeric columns of a results table with a fixed number of decimals
+#'
+#' `round()` drops trailing zeros, so a column shows 0.058 next to 0.0952.
+#' This pads them on screen only; downloads keep the values as they are.
+#'
+#' @param widget A `DT::datatable()`.
+#' @param digits Named integer vector: column name as shown -> decimals.
+#'   Names not in the table are skipped.
+#' @return The widget with the columns formatted.
+#' @noRd
+fixed_decimals <- function(widget, digits) {
+  digits <- digits[names(digits) %in% attr(widget$x, "colnames")]
+  for (d in unique(digits)) {
+    widget <- DT::formatRound(widget, names(digits)[digits == d], digits = d, mark = "")
+  }
+  widget
 }
 
 #' Validation results as a table in the selected language

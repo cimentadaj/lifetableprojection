@@ -113,7 +113,7 @@ orphanhood_module_ui <- function(i18n) {
                   menu = create_info_tab_label(ns("info_tab_upload_label"), i18n$t("Upload Instructions")),
                   content = shiny::div(
                     shiny::uiOutput(ns("orphanhood_info_box_content")),
-                    rhandsontable::rHandsontableOutput(ns("orphanhood_sample_table"), width = "100%", height = 230),
+                    rhandsontable::rHandsontableOutput(ns("orphanhood_sample_table"), width = "100%", height = 210),
                     shiny::uiOutput(ns("orphanhood_info_box_instructions"))
                   )
                 ),
@@ -598,6 +598,7 @@ orphanhood_module_server <- function(input, output, session) {
           if (two) {
             shiny::div(
               shiny::div(
+                class = "sidebar-label-row",
                 style = "display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px;",
                 shiny::tags$label(`for` = ns("method"), i18n$t("Two-census method")),
                 shiny.fluent::TooltipHost(
@@ -1014,6 +1015,7 @@ orphanhood_module_server <- function(input, output, session) {
           shiny::actionButton(
             ns("open_download_modal"),
             i18n$t("Download results"),
+            icon = shiny::icon("download"),
             class = "ui primary button"
           )
         } else {
@@ -1505,7 +1507,11 @@ orphanhood_module_server <- function(input, output, session) {
           tbl,
           rownames = FALSE,
           options = list(dom = "t", ordering = FALSE, pageLength = 20)
-        )
+        ) |>
+          fixed_decimals(stats::setNames(
+            c(4, 4, 1, 1),
+            c("45q15", "35q15", i18n$t("Reference date"), i18n$t("Years before observation"))
+          ))
       })
 
       output$orphanhood_diagnostics <- shiny::renderUI({

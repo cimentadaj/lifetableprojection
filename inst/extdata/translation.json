@@ -471,7 +471,7 @@
             "es": "Selección de Columnas"
         },
         {
-            "en": "If you're analysis needs to be performed by groups (e.g Sex, Province, Region, etc..), please select the columns that group your data. If your data is not group-wise, tick the box below.",
+            "en": "If your analysis needs to be performed by groups (e.g. Sex, Province, Region), please select the columns that group your data. If your data is not group-wise, tick the box below.",
             "fr": "Si votre analyse doit être effectuée par groupes (par exemple Sexe, Province, Région, etc.), veuillez sélectionner les colonnes qui regroupent vos données. Si vos données ne sont pas groupées, cochez la case ci-dessous.",
             "es": "Si su análisis necesita realizarse por grupos (p. ej., Sexo, Provincia, Región, etc.), seleccione las columnas que agrupan sus datos. Si sus datos no están agrupados, marque la casilla a continuación."
         },
@@ -499,6 +499,11 @@
             "en": "The specified columns do not identify each row uniquely or we've identified there are grouping columns not specified.",
             "fr": "Les colonnes spécifiées n'identifient pas chaque ligne de manière unique ou nous avons identifié qu'il y a des colonnes de regroupement non spécifiées.",
             "es": "Las columnas especificadas no identifican cada fila de manera única o hemos identificado que hay columnas de agrupación no especificadas."
+        },
+        {
+            "en": "We could not tag your groups with the selected columns. Please check your file structure and try again.",
+            "fr": "Nous n'avons pas pu identifier vos groupes avec les colonnes sélectionnées. Veuillez vérifier la structure de votre fichier et réessayer.",
+            "es": "No pudimos identificar sus grupos con las columnas seleccionadas. Revise la estructura de su archivo e inténtelo de nuevo."
         },
         {
             "en": "✅ Everything is great, all checks passed!",
@@ -2396,9 +2401,9 @@
             "es": "Los hijos nacidos vivos deben ser mayores que cero para las mujeres de 15-19, 20-24 y 25-29 años"
         },
         {
-            "en": "Select at least one grouping column, or tick the box below if your data has no groups.",
-            "fr": "Sélectionnez au moins une colonne de regroupement, ou cochez la case ci-dessous si vos données n'ont pas de groupes.",
-            "es": "Seleccione al menos una columna de agrupación, o marque la casilla de abajo si sus datos no tienen grupos."
+            "en": "Select at least one grouping column, or tick the box above if your data has no groups.",
+            "fr": "Sélectionnez au moins une colonne de regroupement, ou cochez la case ci-dessus si vos données n'ont pas de groupes.",
+            "es": "Seleccione al menos una columna de agrupación, o marque la casilla de arriba si sus datos no tienen grupos."
         },
         {
             "en": "Results for",

@@ -476,6 +476,7 @@ odap_module_server <- function(input, output, session) {
         shiny::tagList(
           shiny::div(
             shiny::div(
+              class = "sidebar-label-row",
               style = "display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px;",
               shiny::tags$label(
                 `for` = ns("method"),
@@ -625,6 +626,7 @@ odap_module_server <- function(input, output, session) {
           shiny::actionButton(
             ns("open_download_modal"),
             i18n$t("Download results"),
+            icon = shiny::icon("download"),
             class = "ui primary button"
           )
         } else {

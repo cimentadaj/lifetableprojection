@@ -97,7 +97,7 @@ get_app_modules <- function(i18n) {
       id = "mlt",
       name = i18n$t("Model Life Tables"),
       description = i18n$t("Build Coale-Demeny and UN model life tables from e0, child or adult mortality."),
-      icon = "table",
+      icon = "layer group",
       status = "active",
       button_label = i18n$t("Go to module"),
       status_label = i18n$t("Active"),

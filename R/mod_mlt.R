@@ -587,7 +587,7 @@ mlt_module_server <- function(input, output, session) {
         if (is.null(up)) return(NULL)
         r <- shared$upload_requests()
         clear <- shiny::actionButton(ns("mlt_file_clear"), i18n$t("Remove the file and type the values instead"),
-                                     class = "ui mini basic button")
+                                     class = "ui small basic compact button")
         if (!is.null(r$error)) {
           return(shiny::div(
             class = "ui negative message",
@@ -792,7 +792,8 @@ mlt_module_server <- function(input, output, session) {
                           info = i18n$t("Showing _START_ to _END_ of _TOTAL_ entries"),
                           paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next"))
                         )
-                      ))
+                      )) |>
+          fixed_decimals(c(e0 = 2, "1q0" = 4, "5q0" = 4, "45q15" = 4, "35q15" = 4))
       })
 
       output$mlt_measure_ui <- shiny::renderUI({
@@ -865,7 +866,9 @@ mlt_module_server <- function(input, output, session) {
         DT::datatable(tbl, rownames = FALSE, options = list(
           dom = "tp", ordering = FALSE, pageLength = 20, scrollX = TRUE,
           language = list(paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next")))
-        ))
+        )) |>
+          DT::formatSignif(c("nMx", "nqx"), digits = 5, mark = "") |>
+          fixed_decimals(c(ex = 2))
       })
 
       output$mlt_diagnostics <- shiny::renderUI({

@@ -595,6 +595,7 @@ childmort_module_server <- function(input, output, session) {
         shiny::tagList(
           shiny::div(
             shiny::div(
+              class = "sidebar-label-row",
               style = "display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px;",
               shiny::tags$label(
                 `for` = ns("variant"),
@@ -837,6 +838,7 @@ childmort_module_server <- function(input, output, session) {
           shiny::actionButton(
             ns("open_download_modal"),
             i18n$t("Download results"),
+            icon = shiny::icon("download"),
             class = "ui primary button"
           )
         } else {
@@ -1298,7 +1300,12 @@ childmort_module_server <- function(input, output, session) {
           tbl,
           rownames = FALSE,
           options = list(dom = "t", ordering = FALSE, pageLength = nrow(tbl), scrollX = TRUE)
-        )
+        ) |>
+          fixed_decimals(stats::setNames(
+            c(4, 2, 1, 4, 4, 4, 1),
+            c(i18n$t("Probability of dying"), i18n$t("Years before observation"), i18n$t("Reference date"),
+              "1q0", "4q1", "5q0", i18n$t("Implied life expectancy at birth"))
+          ))
       })
 
       output$childmort_diagnostics <- shiny::renderUI({

@@ -486,6 +486,14 @@ MLT_MESSAGE_TEMPLATES <- c(
 #' @noRd
 MLT_MAX_PLOTTED <- 12
 
+#' Line colours for charts with one line per table or family
+#'
+#' Starts with the blue of the single-series charts; 12 colours, one per
+#' table that can be plotted at once (`MLT_MAX_PLOTTED`).
+#' @noRd
+CHART_PALETTE <- c("#1b6ec2", "#e07b39", "#2a9d8f", "#8e5ec4", "#d1495b", "#6c8a1f",
+                   "#c28e0e", "#4a6fa5", "#b05f8c", "#3c8d5a", "#7a6a58", "#5b9bd5")
+
 #' Column names read as each indicator in an uploaded file
 #'
 #' Compared ignoring case, `_`, `.` and spaces (`q0_5` is `q05`); `X1q0` is
@@ -840,6 +848,7 @@ mlt_plot <- function(single, measure = "nMx", title = "Model life tables", x_lab
                                        group = .data$Name, text = .data$hover)) +
     ggplot2::geom_line(linewidth = 0.8) +
     ggplot2::labs(title = title, x = x_label, y = y_label, color = NULL) +
+    ggplot2::scale_colour_manual(values = rep_len(CHART_PALETTE, length(unique(d$Name)))) +
     ggplot2::theme_minimal(base_size = 13)
   if (measure %in% c("nMx", "nqx")) {
     p <- p + ggplot2::scale_y_log10()

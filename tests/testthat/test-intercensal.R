@@ -357,7 +357,7 @@ test_that("grouped data: each group uses its own sex and dates, and a broken gro
 
 test_that("diagnostic notes explain what happened", {
   notes <- ic_run()$notes$note
-  expect_true(any(grepl("^Survival ratios above 1 at ages 10:", notes)))
+  expect_true(any(grepl("^Survival ratios above 1 at ages 10-14:", notes)))
   expect_true(any(grepl("^The censuses are 9.41 years apart. The first census was moved to 1960.35", notes)))
   expect_true(any(grepl("^The implied levels vary a lot across ages \\(coefficient of variation 0.19\\)", notes)))
   narrow <- ic_run(e0_accept = c(50, 60))
@@ -371,7 +371,7 @@ test_that("diagnostic notes explain what happened", {
   expect_match(intercensal_message_notes("value of e5 out of range, replaced by some of the limits. Review"),
                "replaced by a limit")
   expect_match(intercensal_message_notes("survival ratios greater than 1 for group ages starting on 0, 20, 25"),
-               "^Survival ratios above 1 at ages 0, 20, 25:")
+               "^Survival ratios above 1 at ages 0-4, 20-24, 25-29:")
   # Readable errors from MortIndEst
   expect_match(ic_run(ages_fit = 10)$group_errors$message, "All survival ratios are above 1")
   expect_match(ic_run(e0_accept = c(80, 100))$group_errors$message, "accepted range of life expectancy")
@@ -487,7 +487,7 @@ test_that("analysis info text documents the run parameters", {
   expect_match(txt, "Method: Preston logit", fixed = TRUE)
   expect_match(txt, "Model life table family: Coale-Demeny West", fixed = TRUE)
   expect_match(txt, "Census dates: 1960-12-11 - 1970-05-10", fixed = TRUE)
-  expect_match(txt, "Ages used for the fit: 10-70", fixed = TRUE)
+  expect_match(txt, "Ages used for the fit: 10-74", fixed = TRUE)
   expect_match(txt, "Reference e0: From the survival-ratio method", fixed = TRUE)
   expect_match(txt, "1q0 and 5q0: 0.05 / 0.08", fixed = TRUE)
   expect_match(intercensal_info_text(ic_run()$params, n_groups = 3), "Number of Groups: 3", fixed = TRUE)
@@ -497,7 +497,7 @@ test_that("settings summary lists what the run used", {
   items <- intercensal_settings_items(ic_run(ages_fit = c(0, 5, 15, 20, 25, 45))$params)
   expect_equal(items$label, c("Method", "Model life table family", "Sex", "Census dates",
                               "Ages used for the fit", "Accepted e0 range"))
-  expect_equal(items$value[5], "0-5, 15-25, 45")
+  expect_equal(items$value[5], "0-9, 15-29, 45-49")
   from_data <- intercensal_settings_items(run_intercensal(transform(panama_ic, Date1 = 1960.94, Date2 = 1970.35))$params)
   expect_equal(from_data$value[4], "Date1 and Date2 columns of your data")
   expect_true(from_data$translate_value[4])

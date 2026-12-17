@@ -525,6 +525,9 @@ intercensal_message_notes <- function(messages) {
   ratios <- grep("^survival ratios greater than 1", messages, value = TRUE)
   if (length(ratios) > 0) {
     ages <- sub(".*starting on ", "", ratios[1])
+    # MortIndEst lists the lower bounds; show the five-year groups (10-14)
+    lower <- suppressWarnings(as.numeric(strsplit(ages, ",\\s*")[[1]]))
+    if (length(lower) > 0 && !anyNA(lower)) ages <- paste(paste0(lower, "-", lower + 4), collapse = ", ")
     notes <- c(notes, sprintf(
       "Survival ratios above 1 at ages %s: the second census counts more people than survived from the first (coverage errors or migration). The survival-ratio methods do not use these ages.",
       ages
@@ -835,14 +838,15 @@ intercensal_format_date <- function(x) {
   format(start + round((x - year) * days))
 }
 
-#' Compact label of a set of ages (e.g. "10-70" or "0, 5, 15-30")
+#' Compact label of a set of five-year age groups (e.g. "10-74" or "0-9, 15-34")
 #' @noRd
 intercensal_ages_label <- function(ages) {
   ages <- sort(unique(as.numeric(ages)))
   if (length(ages) == 0) return("")
   runs <- split(ages, cumsum(c(1, diff(ages) != 5)))
   paste(vapply(runs, function(r) {
-    if (length(r) == 1) format(r) else paste0(r[1], "-", r[length(r)])
+    # Five-year age groups: a run from 10 to 70 covers ages 10-74
+    paste0(r[1], "-", r[length(r)] + 4)
   }, character(1)), collapse = ", ")
 }
 

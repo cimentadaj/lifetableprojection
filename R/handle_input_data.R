@@ -110,8 +110,7 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
         id = modal_id,
         header = i18n$t("Column Selection"),
         content = div(
-          strong(p(i18n$t("If you're analysis needs to be performed by groups (e.g Sex, Province, Region, etc..), please select the columns that group your data. If your data is not group-wise, tick the box below."))),
-          br(),
+          p(class = "group-modal-intro", i18n$t("If your analysis needs to be performed by groups (e.g. Sex, Province, Region), please select the columns that group your data. If your data is not group-wise, tick the box below.")),
           shiny.semantic::selectInput(
             ns("id_columns"),
             label = i18n$t("Select Identifier Columns"),
@@ -124,8 +123,6 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
             i18n$t("No grouping needed for this analysis"),
             is_marked = FALSE
           ),
-          br(),
-          br(),
           br(),
           uiOutput(ns("modal_error_message"))
         ),
@@ -271,7 +268,7 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
 
       if (is.null(df)) {
         output$modal_error_message <- renderUI({
-          HTML(sprintf('<p style="color: red; font-weight: bold; font-size: 15px; text-align: center;">%s</p>',
+          HTML(sprintf('<div class="ui small negative message">%s</div>',
             i18n$t("We could not detect any data rows to tag. Please reload your dataset and try again.")))
         })
         return()
@@ -291,17 +288,17 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
     if (length(selected_columns) == 0) {
       # Without columns, create_groupid() would put every row in its own group.
       output$modal_error_message <- renderUI({
-        HTML(sprintf('<p style="color: red; font-weight: bold; font-size: 15px; text-align: center;">%s</p>',
-          i18n$t("Select at least one grouping column, or tick the box below if your data has no groups.")))
+        HTML(sprintf('<div class="ui small negative message">%s</div>',
+          i18n$t("Select at least one grouping column, or tick the box above if your data has no groups.")))
       })
     } else if (length(selected_columns) > 3) {
       output$modal_error_message <- renderUI({
-        HTML(sprintf('<p style="color: red; font-weight: bold; font-size: 15px; text-align: center;">%s</p>', 
+        HTML(sprintf('<div class="ui small negative message">%s</div>', 
           i18n$t("A maximum of 3 grouping variables are allowed.")))
       })
     } else if (!validate_groups(selected_columns)) {
       output$modal_error_message <- renderUI({
-        HTML(sprintf('<p style="color: red; font-weight: bold; font-size: 15px; text-align: center;">%s</p>', 
+        HTML(sprintf('<div class="ui small negative message">%s</div>', 
           i18n$t("The specified columns do not identify each row uniquely or we've identified there are grouping columns not specified.")))
       })
     } else {
@@ -312,7 +309,7 @@ handle_group_selection_modal <- function(input, output, session, data, group_sel
       })
       if (inherits(updated_data, "error")) {
         output$modal_error_message <- renderUI({
-          HTML(sprintf('<p style="color: red; font-weight: bold; font-size: 15px; text-align: center;">%s</p>', 
+          HTML(sprintf('<div class="ui small negative message">%s</div>', 
             i18n$t("We could not tag your groups with the selected columns. Please check your file structure and try again.")))
         })
         cat(sprintf("[GROUP_MODAL] failed to update groups | modal_id=%s | error=%s\n", modal_id, updated_data$message))

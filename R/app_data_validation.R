@@ -114,7 +114,8 @@ renderDataTable <- function(data, i18n) {
   data <- data[!names(data) %in% c(".id", ".id_label")]
   sample_df <- head(data)
   etc_df <- setNames(replicate(ncol(sample_df), "   ...", simplify = FALSE), names(sample_df))
-  rhandsontable(rbind(sample_df, as.data.frame(etc_df)), readOnly = TRUE)
+  # No spreadsheet row numbers: the table only shows the expected layout
+  rhandsontable(rbind(sample_df, as.data.frame(etc_df)), readOnly = TRUE, rowHeaders = NULL)
 }
 
 #' Display Validation Results

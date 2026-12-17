@@ -623,6 +623,7 @@ intercensal_module_server <- function(input, output, session) {
         shiny::tagList(
           shiny::div(
             shiny::div(
+              class = "sidebar-label-row",
               style = "display: inline-flex; align-items: center; gap: 8px; margin-bottom: 4px;",
               shiny::tags$label(`for` = ns("method"), i18n$t("Method")),
               shiny.fluent::TooltipHost(
@@ -664,7 +665,7 @@ intercensal_module_server <- function(input, output, session) {
             selected = as.character(fit_selected),
             multiple = TRUE
           ),
-          shiny::actionButton(ns("reset_ages_fit"), i18n$t("Reset the ages"), class = "ui mini basic button"),
+          shiny::actionButton(ns("reset_ages_fit"), i18n$t("Reset the ages"), class = "ui small basic compact button"),
           shiny::p(class = "intercensal-hint", i18n$t("The selected level is the median of the levels implied by these age groups.")),
           shiny::div(
             class = "intercensal-inline",
@@ -831,7 +832,7 @@ intercensal_module_server <- function(input, output, session) {
         df <- shared$data()
         is_grouped <- !is.null(df) && ".id" %in% names(df) && length(unique(df$.id)) > 1
         if (is_grouped) {
-          shiny::actionButton(ns("open_download_modal"), i18n$t("Download results"), class = "ui primary button")
+          shiny::actionButton(ns("open_download_modal"), i18n$t("Download results"), icon = shiny::icon("download"), class = "ui primary button")
         } else {
           shiny::downloadButton(ns("download_intercensal_csv"), i18n$t("Download results"), class = "ui primary button")
         }
@@ -1205,7 +1206,7 @@ intercensal_module_server <- function(input, output, session) {
           round(summary$q15_35, 4),
           round(summary$median_e0, 1),
           round(summary$mean_e0, 1),
-          paste0(round(summary$p25_e0, 1), " - ", round(summary$p75_e0, 1)),
+          sprintf("%.1f - %.1f", summary$p25_e0, summary$p75_e0),
           round(summary$coef_var, 3),
           summary$ages_used,
           stringsAsFactors = FALSE
@@ -1227,7 +1228,12 @@ intercensal_module_server <- function(input, output, session) {
           tbl,
           rownames = FALSE,
           options = list(dom = "t", ordering = FALSE, pageLength = nrow(tbl), scrollX = TRUE)
-        )
+        ) |>
+          fixed_decimals(stats::setNames(
+            c(1, 4, 4, 1, 1, 3, 1),
+            c(i18n$t("Life expectancy at birth"), "45q15", "35q15", i18n$t("Selected level (median)"),
+              i18n$t("Mean level"), i18n$t("Coefficient of variation"), i18n$t("Reference e0"))
+          ))
       })
 
       output$intercensal_table <- DT::renderDT({
@@ -1268,7 +1274,8 @@ intercensal_module_server <- function(input, output, session) {
             pageLength = n_ages, scrollX = TRUE,
             language = list(paginate = list(previous = i18n$t("Previous"), `next` = i18n$t("Next")))
           )
-        )
+        ) |>
+          fixed_decimals(stats::setNames(c(4, 1), c(i18n$t("Survival ratio"), i18n$t("Implied e0"))))
       })
 
       output$intercensal_diagnostics <- shiny::renderUI({

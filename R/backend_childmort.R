@@ -1014,6 +1014,7 @@ childmort_plot <- function(estimates,
     p <- p +
       ggplot2::geom_line(ggplot2::aes(group = .data$family_label, color = .data$family_label), linewidth = 0.8) +
       ggplot2::geom_point(ggplot2::aes(color = .data$family_label), size = 2.5) +
+      ggplot2::scale_colour_manual(values = rep_len(CHART_PALETTE, length(unique(estimates$family_label)))) +
       ggplot2::labs(color = NULL)
   } else {
     p <- p +

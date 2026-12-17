@@ -191,3 +191,193 @@
   font-weight: normal;
   font-size: 13px;
 }
+
+/*
+ * Polish for the child mortality, orphanhood, intercensal survival, model life
+ * table and old-age redistribution modules: steady widths, one style for
+ * sidebar labels, spacing around messages, and calmer secondary buttons.
+ */
+
+/* The upload card keeps one width when switching tabs and between modules
+   (the page wrapper otherwise shrinks to its content) */
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) {
+  width: 1400px;
+  max-width: 100%;
+}
+
+/* Sidebar controls: every label bold and the same size, with space above it,
+   so each label sits with its own control */
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar > .ui.form {
+  margin-top: -0.85rem;
+}
+
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar .ui.form .field > label,
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar label.control-label,
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar .sidebar-label-row {
+  margin-top: 0.85rem;
+}
+
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar label.control-label {
+  display: block;
+}
+
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar label.control-label,
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar .sidebar-label-row > label {
+  font-size: 0.92857em;
+  font-weight: 700;
+  color: rgba(0, 0, 0, 0.87);
+}
+
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar .shiny-input-container:not(.shiny-input-container-inline) {
+  width: 100%;
+}
+
+/* Plain notes in the sidebar ("… will be taken from your data") read as hints */
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) .custom-sidebar .ui.form p:not([class]) {
+  margin: 0.5em 0;
+  color: #425466;
+  font-size: 0.9em;
+}
+
+/* The controls panel ends with its controls instead of stretching to the
+   height of the results next to it */
+:is(.childmort-main, .orphanhood-main, .intercensal-main, .mlt-main, .odap-main) [id$="-sidebar_panel"] {
+  align-self: start;
+}
+
+/* "Results for", the out-of-date warning and the diagnostics keep their
+   margins (Semantic UI removes them from a message alone in its container) */
+.ui.message[class*="-run-settings"],
+.ui.message[class*="-settings-changed"] {
+  margin-bottom: 1rem;
+}
+
+.ui.message[class*="-diagnostics"] {
+  margin-top: 1.5rem;
+}
+
+/* Data checks: coloured icons and readable Pass / Fail labels */
+.validation-results .odap-check-message.positive > .icon {
+  color: #21ba45;
+}
+
+.validation-results .odap-check-message.negative > .icon {
+  color: #db2828;
+}
+
+.validation-results .odap-check-message.warning > .icon {
+  color: #f2a900;
+}
+
+.validation-results table.odap-check-table .ui.mini.label {
+  font-size: 0.75rem;
+  padding: 0.3em 0.7em;
+}
+
+/* Back buttons ("← Previous", "← All families"): a light outline button
+   instead of a solid grey one that reads as disabled */
+.ui.grey.button {
+  background: #ffffff;
+  color: #1f2937;
+  box-shadow: inset 0 0 0 1px #cfd8e3;
+}
+
+.ui.grey.button:hover,
+.ui.grey.button:focus {
+  background: #f3f6f9;
+  color: #111827;
+  box-shadow: inset 0 0 0 1px #b8c4d1;
+}
+
+.ui.grey.button:active {
+  background: #e9eef3;
+  color: #111827;
+}
+
+/* Landing and family cards: same height in a row, buttons aligned at the
+   bottom; only the button is clickable, so the card does not move on hover */
+.modules-grid > .shiny-html-output {
+  display: flex;
+}
+
+.modules-grid > .shiny-html-output > .module-card {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+}
+
+.modules-grid .module-card > .ui.button {
+  margin-top: auto;
+  align-self: flex-start;
+}
+
+/* Margins do not collapse in a flex column: keep the icon-title gap as it was */
+.modules-grid .module-card > .module-name {
+  margin-top: 0.75rem;
+}
+
+.modules-grid .module-card {
+  cursor: default;
+}
+
+.modules-grid .module-card:hover {
+  transform: none;
+}
+
+/* Upload row: buttons and the sample picker keep their text on one line */
+.button-container-file {
+  flex-wrap: wrap;
+  row-gap: 10px;
+}
+
+.button-container-file .ui.button,
+[class*="-sample-picker"] .ui.selection.dropdown {
+  white-space: nowrap;
+}
+
+.mlt-upload .button-container-file {
+  display: flex;
+  justify-content: flex-start;
+}
+
+/* Upload instructions: room above and below the text, and an example table
+   that reads as a table rather than a disabled spreadsheet */
+.info-box > .ui.tab.segment {
+  padding-top: 1rem;
+  padding-bottom: 1.25rem;
+}
+
+.info-box .handsontable td.htDimmed {
+  color: #1f2937;
+}
+
+.info-box .handsontable th {
+  background: #f5f7fa;
+  font-weight: 600;
+}
+
+/* Grouping dialog: the introduction as plain text */
+.group-modal-intro {
+  color: #374151;
+  line-height: 1.5;
+}
+
+/* Sidebar sub-headings ("Child mortality (optional)", census dates) stay with
+   the fields under them */
+.intercensal-main .custom-sidebar .intercensal-date-title {
+  margin-top: 1rem;
+}
+
+.intercensal-main .custom-sidebar .intercensal-date-title + .intercensal-inline :is(label.control-label, .ui.form .field > label) {
+  margin-top: 0.25rem;
+}
+
+.orphanhood-main .custom-sidebar .orphanhood-data-note {
+  margin: 0.5em 0;
+  font-size: 0.9em;
+}
+
+/* Grouping dialog: space between the "No grouping" box and an error */
+[id$="modal_error_message"] > .ui.message {
+  margin-top: 0.75rem;
+}
