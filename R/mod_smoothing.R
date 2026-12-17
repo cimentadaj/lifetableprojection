@@ -637,10 +637,10 @@ smoothing_module_server <- function(input, output, session) {
                   class = "field",
                   shiny::div(
                     class = "ui radio checkbox",
-                    id = "radio_single",
+                    id = "smoothing_radio_single",
                     shiny::tags$input(
                       type = "radio",
-                      name = "download_scope_radio",
+                      name = "smoothing_download_scope_radio",
                       value = "single",
                       checked = "checked"
                     ),
@@ -651,10 +651,10 @@ smoothing_module_server <- function(input, output, session) {
                   class = "field",
                   shiny::div(
                     class = "ui radio checkbox",
-                    id = "radio_all",
+                    id = "smoothing_radio_all",
                     shiny::tags$input(
                       type = "radio",
-                      name = "download_scope_radio",
+                      name = "smoothing_download_scope_radio",
                       value = "all"
                     ),
                     shiny::tags$label(i18n$t("All groups (parallel processing)"))
@@ -678,8 +678,8 @@ smoothing_module_server <- function(input, output, session) {
                 $('.ui.radio.checkbox').checkbox();
 
                 // Update hidden input and send to Shiny when radio changes
-                $('input[name=\"download_scope_radio\"]').on('change', function() {
-                  var selectedValue = $('input[name=\"download_scope_radio\"]:checked').val();
+                $('input[name=\"smoothing_download_scope_radio\"]').on('change', function() {
+                  var selectedValue = $('input[name=\"smoothing_download_scope_radio\"]:checked').val();
                   $('#%s').val(selectedValue).trigger('change');
                   console.log('[MODAL] Radio changed to:', selectedValue);
 

@@ -1,3 +1,11 @@
+#' Ids of the module pages
+#' @noRd
+MODULE_PAGE_IDS <- c(
+  "heaping_module_page", "smoothing_module_page", "graduation_module_page",
+  "odap_module_page", "childmort_module_page", "orphanhood_module_page",
+  "intercensal_module_page", "mlt_module_page"
+)
+
 #' Handle Transitions
 #'
 #' Manages the visibility of different sections in the Shiny app.
@@ -62,6 +70,8 @@ handle_transitions <- function(input, current_tab) {
     hide("landing_page")
     hide("step_adjustment")
     hide("step_input")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("heaping_module_page")
     current_tab("heaping")
   })
@@ -79,6 +89,8 @@ handle_transitions <- function(input, current_tab) {
     hide("step_adjustment")
     hide("step_input")
     hide("heaping_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("smoothing_module_page")
     current_tab("smoothing")
   })
@@ -97,6 +109,8 @@ handle_transitions <- function(input, current_tab) {
     hide("step_input")
     hide("heaping_module_page")
     hide("smoothing_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("graduation_module_page")
     current_tab("graduation")
   })
@@ -116,6 +130,8 @@ handle_transitions <- function(input, current_tab) {
     hide("heaping_module_page")
     hide("smoothing_module_page")
     hide("graduation_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("odap_module_page")
     current_tab("odap")
   })
@@ -136,6 +152,8 @@ handle_transitions <- function(input, current_tab) {
     hide("smoothing_module_page")
     hide("graduation_module_page")
     hide("odap_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("childmort_module_page")
     current_tab("childmort")
   })
@@ -157,6 +175,8 @@ handle_transitions <- function(input, current_tab) {
     hide("graduation_module_page")
     hide("odap_module_page")
     hide("childmort_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("orphanhood_module_page")
     current_tab("orphanhood")
   })
@@ -179,6 +199,8 @@ handle_transitions <- function(input, current_tab) {
     hide("odap_module_page")
     hide("childmort_module_page")
     hide("orphanhood_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("intercensal_module_page")
     current_tab("intercensal")
   })
@@ -202,6 +224,8 @@ handle_transitions <- function(input, current_tab) {
     hide("childmort_module_page")
     hide("orphanhood_module_page")
     hide("intercensal_module_page")
+    # Only one module page at a time, whichever page was open before
+    for (page in MODULE_PAGE_IDS) hide(page)
     show("mlt_module_page")
     current_tab("mlt")
   })

@@ -662,10 +662,10 @@ odap_module_server <- function(input, output, session) {
                   class = "field",
                   shiny::div(
                     class = "ui radio checkbox",
-                    id = "radio_single",
+                    id = "odap_radio_single",
                     shiny::tags$input(
                       type = "radio",
-                      name = "download_scope_radio",
+                      name = "odap_download_scope_radio",
                       value = "single",
                       checked = "checked"
                     ),
@@ -676,10 +676,10 @@ odap_module_server <- function(input, output, session) {
                   class = "field",
                   shiny::div(
                     class = "ui radio checkbox",
-                    id = "radio_all",
+                    id = "odap_radio_all",
                     shiny::tags$input(
                       type = "radio",
-                      name = "download_scope_radio",
+                      name = "odap_download_scope_radio",
                       value = "all"
                     ),
                     shiny::tags$label(i18n$t("All groups (parallel processing)"))
@@ -701,8 +701,8 @@ odap_module_server <- function(input, output, session) {
               $(document).ready(function() {
                 $('.ui.radio.checkbox').checkbox();
 
-                $('input[name=\"download_scope_radio\"]').on('change', function() {
-                  var selectedValue = $('input[name=\"download_scope_radio\"]:checked').val();
+                $('input[name=\"odap_download_scope_radio\"]').on('change', function() {
+                  var selectedValue = $('input[name=\"odap_download_scope_radio\"]:checked').val();
                   $('#%s').val(selectedValue).trigger('change');
                   console.log('[MODAL] Radio changed to:', selectedValue);
 
