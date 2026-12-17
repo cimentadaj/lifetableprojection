@@ -520,6 +520,25 @@ validation_group_labels <- function(shared) {
   stats::setNames(as.character(df$.id_label[first]), as.character(df$.id[first]))
 }
 
+#' The group whose results are shown, for the "Results for" line
+#'
+#' @param shared The shared data context.
+#' @param i18n Translator object.
+#' @return "Group: <label>" when the data have several groups, else `NULL`.
+#' @noRd
+results_group_part <- function(shared, i18n) {
+  labels <- tryCatch(shared$labels_df(), error = function(e) NULL)
+  if (is.null(labels) || nrow(labels) < 2) {
+    return(NULL)
+  }
+  gid <- tryCatch(shared$active_group_id(), error = function(e) NULL)
+  label <- labels$.id_label[match(gid, labels$.id)]
+  if (length(label) == 0 || is.na(label[1])) {
+    return(NULL)
+  }
+  paste0(i18n$t("Group"), ": ", trimws(label[1]))
+}
+
 #' Failed check messages and the groups each one affects
 #'
 #' @param results Validation results, optionally with `.id`.

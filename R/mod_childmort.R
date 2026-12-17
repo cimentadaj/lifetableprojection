@@ -767,7 +767,7 @@ childmort_module_server <- function(input, output, session) {
           shiny::div(
             class = "ui small message childmort-run-settings",
             shiny::tags$b(paste0(i18n$t("Results for"), ": ")),
-            paste(parts, collapse = " \u00b7 ")
+            paste(c(results_group_part(shared, i18n), parts), collapse = " \u00b7 ")
           ),
           if (changed) {
             shiny::div(

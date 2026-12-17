@@ -796,7 +796,7 @@ intercensal_module_server <- function(input, output, session) {
           shiny::div(
             class = "ui small message intercensal-run-settings",
             shiny::tags$b(paste0(i18n$t("Results for"), ": ")),
-            paste(parts, collapse = " · ")
+            paste(c(results_group_part(shared, i18n), parts), collapse = " · ")
           ),
           if (changed) {
             shiny::div(

@@ -300,12 +300,28 @@ setup_grouping_dropdowns <- function(selected_grouping_vars, data_in, ns = funct
         inputId = ns(paste0("group_select_", var)),
         label = var,
         choices = unique_values,
-        selected = unique_values[1],
+        selected = default_group_value(var, unique_values),
         # Many groups (districts, say): type part of a name to find one
         type = if (length(unique_values) > 15) "fluid search selection" else "fluid selection"
       )
     })
   })
+}
+
+#' Group shown first in a grouping dropdown
+#'
+#' A total group (e.g. "Total" or "Both sexes") when the column has one, so
+#' data with several sexes open on all sexes; otherwise the first value.
+#'
+#' @param var Grouping column name.
+#' @param values Values of the column, in order.
+#' @return One of `values`.
+#' @noRd
+default_group_value <- function(var, values) {
+  totals <- c("total", "both", "both sexes", "bothsexes", "all", "all sexes")
+  if (grepl("^sex$", var, ignore.case = TRUE)) totals <- c(totals, "b", "t")
+  hit <- which(tolower(trimws(as.character(values))) %in% totals)
+  if (length(hit) > 0) values[hit[1]] else values[1]
 }
 
 #' Setup Grouping Dropdown Observers
