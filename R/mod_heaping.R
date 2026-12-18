@@ -305,6 +305,8 @@ heaping_module_ui <- function(i18n) {
 heaping_module_server <- function(input, output, session) {
   message("[HEAPING_MODULE] server initialised")
   mod_simple_module_server("heaping", list(
+    # run() only computes the selected group, so re-run when the group changes
+    rerun_on_group_change = TRUE,
     setup = function(input, output, session, i18n) {
       heaping_sample_loader <- function() {
         path <- system.file("extdata", "dat_heap_smooth.csv.gz", package = "ODAPbackend")

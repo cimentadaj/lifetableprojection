@@ -403,6 +403,9 @@ mod_simple_module_ui <- function(id, metadata, content_ui = list()) {
 #'   - `run`: function `(shared, params, input, i18n)` returning analysis result.
 #'   - `render`: function `(result, output, shared, input, i18n)` to update UI.
 #'   - `register_downloads`: optional function `(result, output, session, shared, i18n)`.
+#'   - `rerun_on_group_change`: `TRUE` for modules whose `run` only computes
+#'     the selected group. After a run, picking another group runs the analysis
+#'     again for that group, so the results always match the group shown.
 #'
 #' Missing callbacks fall back to safe defaults.
 #'
@@ -424,7 +427,8 @@ mod_simple_module_server <- function(id, callbacks) {
         shiny::span(class = "simple-module-log", sprintf("No renderer defined for module '%s'.", id))
       })
     },
-    register_downloads = NULL
+    register_downloads = NULL,
+    rerun_on_group_change = FALSE
   ), callbacks, keep.null = TRUE)
 
   moduleServer(id, function(input, output, session) {
@@ -435,10 +439,10 @@ mod_simple_module_server <- function(id, callbacks) {
       shared <- list()
     }
 
-    observeEvent(input$run_analysis, {
-      cat(sprintf("[SIMPLE_MODULE][%s] ========== RUN ANALYSIS BUTTON CLICKED ==========\n", id))
-      cat(sprintf("[SIMPLE_MODULE][%s] run_analysis event triggered | click_count=%s\n", id, input$run_analysis))
+    # Data and group of the last run, used to re-run when only the group changes
+    last_run <- NULL
 
+    run_analysis <- function() {
       cat(sprintf("[SIMPLE_MODULE][%s] calling prepare callback\n", id))
       params <- callbacks$prepare(input, shared, i18n)
       cat(sprintf("[SIMPLE_MODULE][%s] prepare callback returned | param_count=%s\n", id, length(params)))
@@ -469,8 +473,35 @@ mod_simple_module_server <- function(id, callbacks) {
         cat(sprintf("[SIMPLE_MODULE][%s] no register_downloads callback defined\n", id))
       }
 
+      if (is.function(shared$data) && is.function(shared$active_group_id)) {
+        last_run <<- list(
+          data = isolate(shared$data()),
+          group = isolate(shared$active_group_id())
+        )
+      }
+
       cat(sprintf("[SIMPLE_MODULE][%s] ========== RUN ANALYSIS COMPLETE ==========\n", id))
+    }
+
+    observeEvent(input$run_analysis, {
+      cat(sprintf("[SIMPLE_MODULE][%s] ========== RUN ANALYSIS BUTTON CLICKED ==========\n", id))
+      cat(sprintf("[SIMPLE_MODULE][%s] run_analysis event triggered | click_count=%s\n", id, input$run_analysis))
+      run_analysis()
     }, ignoreNULL = TRUE)
+
+    # A new group on the same data re-runs the analysis, so the results never
+    # show one group while the dropdown names another. New data still waits for
+    # the Run button.
+    if (isTRUE(callbacks$rerun_on_group_change) && is.function(shared$active_group_id)) {
+      observeEvent(shared$active_group_id(), {
+        if (is.null(last_run)) return()
+        group <- shared$active_group_id()
+        if (identical(group, last_run$group)) return()
+        if (!identical(isolate(shared$data()), last_run$data)) return()
+        cat(sprintf("[SIMPLE_MODULE][%s] group changed to %s | re-running\n", id, paste(group, collapse = ",")))
+        run_analysis()
+      }, ignoreInit = TRUE)
+    }
   })
 }
 

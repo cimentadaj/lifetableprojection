@@ -249,6 +249,8 @@ graduation_module_server <- function(input, output, session) {
   message("[GRADUATION_MODULE] server initialised")
 
   mod_simple_module_server("graduation", list(
+    # run() only computes the selected group, so re-run when the group changes
+    rerun_on_group_change = TRUE,
     setup = function(input, output, session, i18n) {
       # Sample data loader - minimum data: Age + Deaths (or Exposures)
       graduation_sample_loader <- function() {
