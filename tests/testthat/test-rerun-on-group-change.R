@@ -67,3 +67,9 @@ test_that("Modules that did not ask for it are not re-run", {
     expect_equal(length(shared$runs()), 1)
   })
 })
+
+test_that("Heaping, smoothing and graduation ask for the re-run", {
+  for (server in list(heaping_module_server, smoothing_module_server, graduation_module_server)) {
+    expect_true(any(grepl("rerun_on_group_change = TRUE", deparse(server), fixed = TRUE)))
+  }
+})
