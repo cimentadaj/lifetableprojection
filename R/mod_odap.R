@@ -47,6 +47,72 @@ normalize_sex <- function(x) {
   )
 }
 
+#' WPP single-age death rates and the nLx built from them, kept per R process
+#'
+#' Without an nLx, `ODAPbackend::odap_opag()` reloads `mx1dt` from the wpp
+#' package on every call. That load takes most of a run (half a minute or more
+#' on a busy server) and holds up every other session on the same process. The
+#' app loads the table once and hands `odap_opag()` the nLx it would build.
+#' @noRd
+ODAP_WPP_CACHE <- new.env(parent = emptyenv())
+
+#' Single-age death rates of the latest installed wpp package, loaded once
+#' @noRd
+odap_wpp_mx <- function() {
+  if (is.null(ODAP_WPP_CACHE$mx)) {
+    installed <- grep("^wpp\\d{4}$", rownames(utils::installed.packages()), value = TRUE)
+    if (length(installed) == 0) stop("No wpp package installed.")
+    # The same release odap_opag() picks
+    pkg <- sort(installed, decreasing = TRUE)[1]
+    # mx1dt is built by an R script in the package, which needs base R in scope
+    holder <- new.env(parent = baseenv())
+    utils::data("mx1dt", package = pkg, envir = holder)
+    ODAP_WPP_CACHE$mx <- dplyr::select(dplyr::as_tibble(holder$mx1dt), -"mxB")
+    ODAP_WPP_CACHE$nlx <- list()
+  }
+  ODAP_WPP_CACHE$mx
+}
+
+#' nLx of one country, year and sex, built the way odap_opag() builds it
+#'
+#' @param name,country_code,year,sex WPP location name and code, year, and
+#'   sex ("M" or "F"), as passed to `odap_opag()`.
+#' @return The nLx table `odap_opag()` would build from `mx1dt`, or `NULL`
+#'   when one of the values is missing (`odap_opag()` then works as before).
+#' @noRd
+odap_wpp_nlx <- function(name, country_code, year, sex) {
+  values <- list(name, country_code, year, sex)
+  if (any(vapply(values, function(v) is.null(v) || length(v) == 0 || anyNA(v), logical(1)))) {
+    return(NULL)
+  }
+  mx <- odap_wpp_mx()
+  key <- paste(name, country_code, year, sex, sep = "|")
+  if (!is.null(ODAP_WPP_CACHE$nlx[[key]])) {
+    return(ODAP_WPP_CACHE$nlx[[key]])
+  }
+  nlx <- mx |>
+    dplyr::filter(.data$country_code %in% .env$country_code) |>
+    dplyr::filter(.data$name %in% .env$name) |>
+    dplyr::filter(.data$year %in% .env$year) |>
+    tidyr::pivot_longer(cols = c("mxM", "mxF"), names_to = "sex", values_to = "mx") |>
+    dplyr::mutate(sex = substr(.data$sex, 3, 3)) |>
+    dplyr::filter(.data$sex %in% .env$sex) |>
+    dplyr::group_by(dplyr::across(dplyr::any_of(c("name", "country_code", "sex", "year")))) |>
+    dplyr::reframe(DemoTools::lt_single_mx(nMx = .data$mx, Age = .data$age)) |>
+    dplyr::select("name", "country_code", "sex", "year", age = "Age", "AgeInt", "nLx")
+  ODAP_WPP_CACHE$nlx[[key]] <- nlx
+  nlx
+}
+
+#' nLx to pass to odap_opag(): `NULL` when the data bring their own nLx
+#' @noRd
+odap_nlx_for <- function(data, name, country_code, year, sex) {
+  if ("nlx" %in% tolower(names(data))) {
+    return(NULL)
+  }
+  odap_wpp_nlx(name, country_code, year, sex)
+}
+
 
 #' Old-Age Population Redistribution Module UI
 #'
@@ -910,7 +976,7 @@ odap_module_server <- function(input, output, session) {
                 Redistribute_from = params$redistribute_from,
                 OAnew = params$oanew,
                 method = params$method,
-                nLx = NULL,
+                nLx = odap_nlx_for(data_subset, wpp_name, wpp_country_code, row_year, row_sex),
                 name = wpp_name,
                 sex = row_sex,
                 year = row_year,
@@ -1253,7 +1319,7 @@ odap_module_server <- function(input, output, session) {
             Redistribute_from = redistribute_from,
             OAnew = oanew,
             method = method,
-            nLx = NULL,
+            nLx = odap_nlx_for(data_full, wpp_name, wpp_country_code, wpp_year, wpp_sex),
             name = wpp_name,
             sex = wpp_sex,
             year = wpp_year,
