@@ -52,6 +52,20 @@ The ToR feature table (rows 1–6, 8, 11, 12, 14), mapped to this repo's module 
 | T11 | Performance tuning + user testing with national counterparts | T6, T10 | Task 2 | M |
 | T12 | Deployment: cloud + local Docker image with new modules | T2–T9 | row 13 | S |
 | T13 | Brief user documentation for new modules | T2–T9 | row 9 | S |
+| **T14** | **Local install for non-technical users: installers for Windows, macOS and Linux on top of the Docker image, built by GitHub Actions. ALWAYS PENDING UNTIL DONE** | T12 | row 13 | M |
+| T15 | Model life tables, smaller additions: BESTFT as its own method; log-quad tables and e0 projections | T8 | Task 2 (extra) | S–M |
+| T16 | Possible new module: base population for ages 0-9 (DemoTools `basepop_five` / `basepop_single`) | T0 | not in ToR (proposal) | M |
+| T17 | New module: census adjustment protocol (`sarahertog/censusAdjust`), the pending project to move into ODAP | T16 | not in ToR; requested by the Division | L |
+
+**Next developments (after the 16 Dec deliverable), in order:**
+1. ToR modules left: T7 (relational model life tables, Brass logit) and T9 (HIV- and ART-adjusted model life
+   tables).
+2. Smaller additions: T15 (BESTFT; log-quad and e0 projections).
+3. Delivery: T12 (a reproducible Docker image) and T14 (installers for Windows, macOS and Linux on top of it).
+4. New modules beyond the ToR: T17 (the census adjustment protocol, censusAdjust, which the Division asked to bring
+   into ODAP, with a Uganda test dataset) and T16 (base population, one of its steps, also usable on its own).
+5. Alongside: T10 (MortPak or Division references for child mortality, orphanhood and intercensal survival) and
+   T11 (user testing with national counterparts).
 
 Critical path to 16 Dec: T0 → T1 → T2 → (T3 ∥ T4) → T5 → T6.
 
@@ -630,6 +644,148 @@ Trussell 1975, Palloni-Heligman 1985). Inputs and the template are in the Upload
 - references: IUSSP Tools 2013, Timaeus 1991 and 1992, Preston-Chen 1984, Timaeus-Nunn 1997.
 
 The Upload Instructions tab lists both templates and the optional columns. EN/FR/ES.
+
+## T14: Local install for non-technical users (Windows, macOS and Linux installers on top of Docker)
+
+**Status (18 Dec 2026): not started. Keep this on the list until it is done.**
+
+**Goal.** A demographer at a national statistics office, on Windows, macOS or Linux, downloads one installer for
+their system, double-clicks it, and gets an "ODAP" shortcut that opens the app in the browser, running on their own
+computer. No R, no terminal, no server. This is the "local" half of ToR row 13 (cloud + local).
+
+**Approach: build everything in GitHub Actions, on top of the Docker image.**
+1. **Docker image, built in CI.** On every version tag (`v1.2.0`), a workflow builds the image and publishes it to
+   the GitHub Container Registry. Fix the current `Dockerfile` first:
+   - pin the base image (`rocker/shiny:<version>`, not `latest`);
+   - install the package from the repository checkout at that tag, not from GitHub master, so a release is
+     reproducible;
+   - include the WPP data the old-age redistribution needs (`wpp2024`, about 190 MB);
+   - smoke-test the container in CI (start it, request the page, run one module);
+   - build it for both `amd64` and `arm64` (Apple Silicon Macs, ARM laptops). Check that the base image has an
+     `arm64` version; if not, start from `rocker/r-ver` and add Shiny, since running `amd64` under emulation is slow.
+2. **One installer per system, built in a matrix job** (one runner per system, in parallel):
+
+   | System | Runner | Installer | Shortcut |
+   |---|---|---|---|
+   | Windows | `windows-2025` | `.exe` (for example Inno Setup) | desktop and Start menu |
+   | macOS | `macos-latest` (Apple Silicon; add an Intel build if needed) | `.dmg` with an `ODAP.app` | Applications and Dock |
+   | Linux | `ubuntu-latest` | `.deb` and an AppImage (or a plain install script) | applications menu |
+
+   The installers differ but share one launcher (kept small, ideally one script or one tiny program built for each
+   system) that:
+   - checks that Docker is installed and running, and says in plain words what to do if not;
+   - pulls the image the first time (and offers updates later);
+   - starts the container on `127.0.0.1` only, so the app is not exposed to the network;
+   - opens the browser at the app and stops the container when the user closes the launcher.
+   An offline variant ships the image inside the installer (`docker save`), for offices with poor internet; it
+   will be large (likely over 1 GB), so check the size.
+3. **Release on tag.** A release workflow attaches every installer to one GitHub Release, which is the download page
+   for users. Signing, so the systems do not warn or block:
+   - Windows: unsigned installers trigger SmartScreen ("More info → Run anyway"); Azure Artifact Signing or an OV
+     certificate removes it over time.
+   - macOS: Gatekeeper blocks unsigned apps downloaded from the internet. The app needs an Apple Developer ID
+     signature and notarization (Apple Developer Program, yearly fee), done in the macOS job.
+   - Linux: no signing needed for a `.deb` or AppImage installed by hand.
+   Decide who pays for and holds the certificates.
+4. **Test** on a clean computer or VM of each system without any development tools, then with one or two real users
+   (with T11).
+
+**To check before building.**
+- **Docker Desktop (Windows and macOS) needs admin rights (and WSL2 on Windows), and a paid licence for large
+  organisations and (probably) government bodies.** National statistics offices and the UN may not be able to
+  install it. Check the current Docker terms; free alternatives are Rancher Desktop and Podman Desktop. On Linux the
+  Docker Engine itself is free. If no container tool is possible, the fallback is an installer without Docker that
+  bundles a portable R with the package and its dependencies, built for each system in the same matrix.
+- GitHub Actions is free on public repositories. On a private one, minutes come from the monthly allowance, and macOS
+  minutes cost about six times Linux ones, so build macOS only on tags.
+- Pin runner and action versions and set `timeout-minutes` on every job; add Dependabot for action updates.
+
+Reference: the guide "Compiling Windows apps with GitHub Actions" (30 Nov 2026), kept outside the repository:
+workflow layout, runners, matrix builds, costs, releases on tags, code signing and troubleshooting. It covers
+Windows only; macOS signing and notarization and Linux packaging need their own reading.
+
+## T15: Model life tables, smaller additions
+
+**Status (18 Dec 2026): not started.** Left out of T8 ("Not in this version"):
+- **BESTFT as its own method:** given observed q(x) by age, find the model life table family and level that fit
+  them best. The vendored code already has BESTFT (COMBIN uses it); it needs a way to enter observed q(x) and a
+  results view comparing families.
+- **Log-quad model life tables** (Wilmoth et al. 2012, from 5q0 and optionally 45q15) and **MortCast e0
+  projections**.
+
+## T16: Possible new module: base population for ages 0-9 (Basepop)
+
+**Status (18 Dec 2026): proposal, not in the ToR. Confirm with the Division before building.**
+
+**Concept.** Censuses usually undercount young children. Basepop rebuilds the population aged 0-9 at the census
+date from the births of the previous ten years (women of childbearing age times fertility rates) and their survival
+(a life table), and replaces the counted children with it. DemoTools: `basepop_five()` (five-year age groups, BPA
+and BPE methods) and `basepop_single()` (single ages).
+
+It is also step 3 of the census adjustment protocol (T17), which calls it through censusAdjust; build the two so
+they share the inputs and the code.
+
+**Fit with the app.** It belongs with the population-by-age tools: ODAP corrects the oldest ages, Basepop the
+youngest. Same pattern as those modules: upload population by age and sex, choose settings, compare the counted
+and adjusted populations in a chart, download, and run every group.
+
+**Inputs to design.** Population by age and sex (required); fertility rates, life table and sex ratio at birth for
+the ten years before the census, either uploaded or taken from WPP for a chosen country (as ODAP does for nLx),
+with the WPP data loaded once per process (see the ODAP fix, `018c10d`).
+
+## T17: New module: census adjustment protocol (censusAdjust)
+
+**Status (18 Dec 2026): not started. Not in the ToR, but the Division sent it on 9 Nov 2026 as "the pending
+project ... to be incorporated into ODAP" (it was first meant as a separate Shiny app).**
+
+**Concept.** The UN Population Division's protocol to evaluate and adjust a census population by age and sex,
+in one workflow per census (and per district), each step switched on or off:
+1. **Post-enumeration survey (PES) adjustment:** correct the count for net under- or over-enumeration, in total and
+   by age and sex, with the protocol's PES models or factors the user gives.
+2. **Smoothing:** assess age heaping (the education level, mean years of schooling, sets how much) and smooth the
+   ages with the best method; graduation to single ages by `graduate_mono` (default), Sprague or Beers (modified).
+3. **Base population (Basepop, T16):** rebuild ages 0-9 from births and survival, using life tables, fertility rates
+   and the sex ratio at birth (from WPP by default, or given by the user).
+4. **Old ages:** extend the open age group to 100+ and, from an age the user picks, force an old-age redistribution
+   (as ODAP does).
+The results are the population at each stage (input, PES adjusted, extended, smoothed, Basepop adjusted, final) and
+the charts comparing them.
+
+**Code.** `remotes::install_github("sarahertog/censusAdjust")` (public, GPL-3, last pushed 15 Oct 2026). Main
+entry: `census_workflow_for_one_census()`; steps in `census_workflow_adjust_pes()`, `..._adjust_smooth()`,
+`..._adjust_basepop()`, `..._extend_OAG()`. The package data (`Covariates`, `TotNetEnum`, `DiffNCE1`, `DiffNCEAbr`,
+about 33 MB) hold the PES models; the Division extended them to 2034 for censuses from 2024 on. Check that GitHub has
+that version. Known issues from the Division's email:
+- the workflow needs `keep_infants <- FALSE` set in the calling environment (an initialization bug in DemoTools'
+  `smooth_age_5`; reported upstream);
+- it takes five-year or abridged data, or both, but not single ages alone;
+- the default is WPP inputs for the country (mortality, fertility, sex ratio at birth), with user inputs for any of
+  them when available;
+- the example script also uses DDSQLtools and ddharmony (UN data portal); the module should not need the portal.
+
+**Test dataset (Uganda 2024 census, from the Division, 9 Nov 2026).** Kept outside the repository because the data
+are not public: `../ODAP2026_censusadjust_test/` (next to `ODAP2026_demo_uganda/`).
+- `UGA_2024_Census_Pop_Single.xlsx` (28,224 rows) and `UGA_2024_Census_Pop_Abridged.xlsx` (6,174 rows): population
+  by district, sex and age.
+- `Uganda_Districts_2024_Census_protocol_v2_PES_districts.xlsx` (147 districts): the settings per district
+  (`adjust_pes`, `PES_factor_Total`, `adjust_smooth`, `graduation_method`, `EduYrs`, `adjust_basepop`,
+  `force_old_age_redist`, TFR and e0 year ranges).
+- `compute_Census_protocol.R`: the Division's script that runs the protocol on every district (read it as the
+  reference for how the module should call the package).
+- `reference_plots/`: the Division's PDF charts of each stage for both sexes (initial, single ages, five-year,
+  final), to compare the module's results with.
+Not attached, but read by the script: district life tables (`UGA_districts_MLT1_e0_adjusted.csv.gz`), fertility
+(`UGA_districts_ASFR5_final.xlsx`), sex ratio at birth (`UGA_districts_SRB_predictions.xlsx`, `wpp_2024_SRB.csv`)
+and years of schooling (`UGA_IPUMS_Census_EducYrs.xlsx`). Either ask the Division for them, or test with the WPP
+defaults first (national inputs) and then with district inputs.
+
+**Done when:** the full protocol runs in the app on the Uganda test data, for every district (grouped run and
+all-groups download), each step can be switched on or off as in the settings file, and the stage totals and charts
+match the Division's script and PDFs.
+
+**Fit with the app.** It ties together tools ODAP already has separately (smoothing, graduation, old-age
+redistribution) and adds PES and Basepop. Inputs follow the population-by-age modules; settings per group could come
+from an uploaded settings file like the Division's.
 
 ---
 
